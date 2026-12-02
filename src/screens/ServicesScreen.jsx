@@ -21,7 +21,7 @@ const banners = [
   {id: '3', image: serviceImages.s1, title: 'Premium Car Washing', subtitle: 'Clean care for every vehicle'},
 ];
 
-const ServicesScreen = ({navigation}) => {
+const ServicesScreen = ({navigation, route}) => {
   const {colors, styles} = useThemeStyles(createStyles);
 
   const insets = useSafeAreaInsets();
@@ -44,7 +44,7 @@ const ServicesScreen = ({navigation}) => {
         <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()} accessibilityLabel="Go back">
           <Icon name="chevron-back" size={24} color={colors.text} />
         </TouchableOpacity>
-        <View style={styles.headerContent}><Text style={styles.heading}>All Vehicle Services</Text><Text style={styles.headerSubtitle}>Trusted vehicle care near you</Text></View>
+        <View style={styles.headerContent}><Text style={styles.heading}>{route?.params?.serviceTitle || 'All Vehicle Services'}</Text><Text style={styles.headerSubtitle}>Trusted vehicle care near you</Text></View>
       </View>
 
       <SearchBar value={search} onChangeText={setSearch} placeholder="Search vehicle services..." />
@@ -115,12 +115,12 @@ const createStyles = colors => StyleSheet.create({
   sectionTitle: {fontSize: 17, fontWeight: '800', color: colors.text, marginHorizontal: 14, marginTop: 8, marginBottom: 12},
   row: {justifyContent: 'space-between', paddingHorizontal: 10},
   card: {width: '48%', marginBottom: 14, padding: 10, borderRadius: 16, backgroundColor: colors.surface, shadowColor: '#000', shadowOffset: {width: 0, height: 2}, shadowOpacity: 0.07, shadowRadius: 6, elevation: 3},
-  shopImage: {resizeMode: 'cover', width: '100%', height: 115, borderRadius: 12, backgroundColor: colors.surfaceMuted},
-  cardContent: {marginTop: 10, flex: 1},
+  shopImage: {resizeMode: 'cover', width: '100%', height: 90, borderRadius: 12, backgroundColor: colors.surfaceMuted},
+  cardContent: {marginTop: 8, flex: 1},
   shopName: {minHeight: 38, lineHeight: 19, fontSize: 15, fontWeight: '700', color: colors.text},
   addressRow: {flexDirection: 'row', alignItems: 'center', marginTop: 5},
   address: {flex: 1, minHeight: 28, lineHeight: 16, marginLeft: 4, fontSize: 12, color: colors.textMuted},
-  chips: {flexDirection: 'row', flexWrap: 'wrap', gap: 4, minHeight: 48, marginTop: 6},
+  chips: {flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 6},
   chip: {paddingHorizontal: 8, paddingVertical: 5, borderRadius: 6, backgroundColor: colors.accentSurface},
   chipText: {fontSize: 10, fontWeight: '700', color: '#ef4444'},
   detailsButton: {height: 36, marginTop: 6, borderRadius: 12, backgroundColor: '#ef4444', flexDirection: 'row', alignItems: 'center', justifyContent: 'center'},

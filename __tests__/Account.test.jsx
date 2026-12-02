@@ -125,11 +125,21 @@ test('vendor registration validates details and reopens the saved record for the
   await press(tree, 'Save Images');
   expect(AsyncStorage.setItem).toHaveBeenCalledWith('vehicle-vendor-setup:10:VendorImages', JSON.stringify(['file:///vendor-gallery.jpg']));
 
+  const businessKey = 'vehicle-vendor-setup:10:VendorBusinessDetails';
+  AsyncStorage.getItem.mockImplementation(async requestedKey => requestedKey === businessKey ? JSON.stringify({name: 'Old Garage', shortDescription: '', longDescription: '', image: ''}) : null);
   await press(tree, 'Add Business Details');
+  expect(field('Business name').props.value).toBe('Old Garage');
+  expect(field('Address').props.value).toBe('');
   await act(async () => field('Business name').props.onChangeText('Test Garage'));
+  await act(async () => field('Address').props.onChangeText('  Workshop Road, Nagpur  '));
   await press(tree, 'Save Business Details');
   expect(AsyncStorage.setItem).toHaveBeenCalledWith('vehicle-vendor-setup:10:VendorBusinessDetails', expect.stringContaining('Test Garage'));
+  const savedBusiness = AsyncStorage.setItem.mock.calls.find(([savedKey]) => savedKey === businessKey)[1];
+  expect(JSON.parse(savedBusiness).address).toBe('Workshop Road, Nagpur');
   expect(hasText('Business Setup')).toBe(true);
+  AsyncStorage.getItem.mockResolvedValue(savedBusiness);
+  await press(tree, 'Add Business Details');
+  expect(field('Address').props.value).toBe('Workshop Road, Nagpur');
   await act(async () => tree.unmount());
 });
 

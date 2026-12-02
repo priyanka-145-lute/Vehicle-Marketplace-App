@@ -6,7 +6,8 @@ import VehicleScreen from '../src/screens/VehicleScreen';
 import {useRoute} from '@react-navigation/native';
 jest.mock('@react-native-async-storage/async-storage', () => ({getItem: jest.fn(), setItem: jest.fn()}));
 
-jest.mock('@react-navigation/native', () => ({useRoute: jest.fn(), useNavigation: () => ({navigate: jest.fn()})}));
+const mockNavigate = jest.fn();
+jest.mock('@react-navigation/native', () => ({useRoute: jest.fn(), useNavigation: () => ({navigate: mockNavigate})}));
 jest.mock('react-native-safe-area-context', () => ({SafeAreaView: require('react-native').View}));
 jest.mock('../src/components/Header', () => 'Header');
 jest.mock('../src/components/SearchBar', () => 'SearchBar');
@@ -15,6 +16,10 @@ jest.mock('../src/components/CategoryTab', () => 'CategoryTab');
 jest.mock('../src/components/VehicleCard', () => 'VehicleCard');
 jest.mock('../src/components/TopVehicleCard', () => 'TopVehicleCard');
 jest.mock('react-native-vector-icons/Ionicons', () => 'Icon');
+jest.mock('../src/hooks/useVehicleListings', () => ({__esModule: true, default: () => {
+  const {CARS, TWO_WHEELERS, OTHER_VEHICLES} = require('../src/data/vehicleCatalog');
+  return {vehicles: [...CARS, ...TWO_WHEELERS, ...OTHER_VEHICLES], isLoading: false, isError: false};
+}}));
 
 test.each([
   ['2wheeler', 8, 'Scooter', 'Ather 450X'],
@@ -25,6 +30,11 @@ test.each([
   useRoute.mockReturnValue({params: {vehicleType}});
   let tree;
   await act(async () => {tree = create(<VehicleScreen />);});
+  const destination = {'2wheeler': 'AllTwoWheelers', '4wheeler': 'AllFourWheelers', other: 'AllOtherVehicles'}[vehicleType];
+  tree.root.findAllByType('SectionHeader').find(node => node.props.title === 'New Vehicles').props.onViewAll();
+  expect(mockNavigate).toHaveBeenLastCalledWith(destination, {latestOnly: true});
+  tree.root.findAllByType('SectionHeader').find(node => node.props.title === 'All Vehicles').props.onViewAll();
+  expect(mockNavigate).toHaveBeenLastCalledWith(destination, {latestOnly: false});
   const measure = async (node, height) => act(async () => node.props.onLayout({nativeEvent: {layout: {height}}}));
   await measure(tree.root.findAllByType(ScrollView).find(node => node.props.onLayout), 700);
   const controls = [tree.root.findAllByProps({testID: 'vehicle-header'})[0], tree.root.findAllByProps({testID: 'vehicle-controls'})[0]];

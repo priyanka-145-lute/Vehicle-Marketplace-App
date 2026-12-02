@@ -34,9 +34,9 @@ const ServiceDetailsScreen = ({navigation, route}) => {
           </View>
 
           <View style={styles.tabs}>
-            {['Overview', 'Contact'].map(tab => (
+            {['Overview', 'Contact', 'Images'].map(tab => (
               <TouchableOpacity key={tab} style={[styles.tab, activeTab === tab && styles.activeTab]} onPress={() => setActiveTab(tab)}>
-                <Icon name={tab === 'Overview' ? 'information-circle-outline' : 'call-outline'} size={18} color={activeTab === tab ? '#ef4444' : colors.textMuted} />
+                <Icon name={tab === 'Overview' ? 'information-circle-outline' : tab === 'Contact' ? 'call-outline' : 'images-outline'} size={18} color={activeTab === tab ? '#ef4444' : colors.textMuted} />
                 <Text style={[styles.tabText, activeTab === tab && styles.activeTabText]}>{tab}</Text>
               </TouchableOpacity>
             ))}
@@ -62,7 +62,7 @@ const ServiceDetailsScreen = ({navigation, route}) => {
                 {galleryImages.map((image, index) => <Image key={index} source={typeof image === 'string' ? {uri: image} : image} style={styles.galleryImage} />)}
               </ScrollView>
             </View>
-          ) : (
+          ) : activeTab === 'Contact' ? (
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>Contact Information</Text>
               <ContactRow icon="location-outline" label="Address" value={item.address} onPress={() => Linking.openURL(directionsUrl)} />
@@ -78,6 +78,14 @@ const ServiceDetailsScreen = ({navigation, route}) => {
                 <Icon name="navigate" size={15} color="#ef4444" />
                 <Text style={styles.directionsText}>Get Directions</Text>
               </TouchableOpacity>
+            </View>
+          ) : (
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Images</Text>
+              {galleryImages.map((image, index) => (
+                <Image key={index} accessibilityLabel={`${item.name || 'Workshop'} photo ${index + 1}`} source={typeof image === 'string' ? {uri: image} : image} style={styles.sectionImage} />
+              ))}
+              {!galleryImages.length && <Text style={styles.body}>No images available</Text>}
             </View>
           )}
         </View>
@@ -117,6 +125,7 @@ const createStyles = colors => StyleSheet.create({
   tabText: {fontSize: 13, fontWeight: '600', color: colors.textMuted},
   activeTabText: {color: '#ef4444'},
   section: {paddingHorizontal: 18, paddingTop: 20},
+  sectionImage: {width: '100%', height: 140, borderRadius: 14, resizeMode: 'cover', backgroundColor: colors.surfaceMuted, marginBottom: 16},
   sectionTitle: {fontSize: 17, fontWeight: '800', color: colors.text, marginBottom: 12, marginTop: 5},
   body: {fontSize: 13, lineHeight: 21, color: colors.textMuted, marginBottom: 18},
   horizontalList: {gap: 10, paddingRight: 18, paddingBottom: 4},

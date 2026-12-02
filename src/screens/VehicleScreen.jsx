@@ -21,23 +21,13 @@ import CategoryTab from '../components/CategoryTab';
 import Header from '../components/Header';
 import SectionHeader from '../components/SectionHeader';
 import SearchBar from '../components/SearchBar';
-import {CARS, OTHER_VEHICLES, TWO_WHEELERS} from '../data/vehicleCatalog';
+import useVehicleListings from '../hooks/useVehicleListings';
+import LatestVehiclesStatus from '../components/LatestVehiclesStatus';
 
 const {width} = Dimensions.get('window');
 const FEATURED_CARD_INTERVAL = width * 0.44 + 16;
 
-const catalog = [...CARS, ...TWO_WHEELERS, ...OTHER_VEHICLES].map(item => ({
-  ...item,
-  price: '₹ ' + item.price.toLocaleString('en-IN'),
-}));
 const catalogKey = item => item.vehicleType + ':' + item.id;
-
-// ─── Category Maps ────────────────────────────────────────────────────────────
-const CATEGORIES = {
-  '4wheeler': ['All', 'Hatchback', 'SUV', 'Sedan'],
-  '2wheeler': ['All', 'Sports', 'Scooter', 'Cruiser'],
-  other: ['All', 'Bus', 'Auto Rickshaw', 'Truck', 'Tractor'],
-};
 
 // ─── VehicleScreen ────────────────────────────────────────────────────────────
 const VehicleScreen = () => {
@@ -55,12 +45,13 @@ const VehicleScreen = () => {
   const [controlsHeight, setControlsHeight] = useState(0);
   const cardHeight = Math.max(110, Math.floor((viewportHeight - headerHeight - controlsHeight - 16) / 3));
 
-  const vehicles = catalog.filter(item => (item.vehicleType || item.type) === vehicleType);
-  const categories = [...new Set([...(CATEGORIES[vehicleType] ?? ['All']), ...vehicles.map(item => item.category)])];
+  const allVehicles = useVehicleListings(true, vehicleType);
+  const vehicles = allVehicles.vehicles.filter(item => item.vehicleType === vehicleType).map(item => ({...item, price: '₹ ' + item.price.toLocaleString('en-IN')}));
+  const categories = ['All', ...new Set(vehicles.map(item => item.category).filter(Boolean))];
   const filteredData = selectedCategory === 'All' ? vehicles : vehicles.filter(item => item.category === selectedCategory);
 
-  // Top 2 for the featured horizontal strip
-  const featuredData = filteredData.slice(0, 2);
+  const latest = useVehicleListings();
+  const featuredData = latest.vehicles.filter(item => item.vehicleType === vehicleType).slice(0, 2).map(item => ({...item, price: '₹ ' + item.price.toLocaleString('en-IN')}));
 
   useEffect(() => {
     if (featuredData.length < 2) {
@@ -100,17 +91,19 @@ const VehicleScreen = () => {
           title="New Vehicles"
           onViewAll={() => {
             if (vehicleType === '2wheeler') {
-              navigation.navigate('AllTwoWheelers');
+              navigation.navigate('AllTwoWheelers', {latestOnly: true});
             } else if (vehicleType === '4wheeler') {
-              navigation.navigate('AllFourWheelers');
+              navigation.navigate('AllFourWheelers', {latestOnly: true});
             } else if (vehicleType === 'other') {
-              navigation.navigate('AllOtherVehicles');
+              navigation.navigate('AllOtherVehicles', {latestOnly: true});
             } else {
               console.log('View all new');
             }
           }}
         />
         </View>
+
+        <LatestVehiclesStatus latest={latest} empty={!featuredData.length} />
 
         {/* Featured horizontal cards */}
         <FlatList
@@ -160,11 +153,11 @@ const VehicleScreen = () => {
           title="All Vehicles"
           onViewAll={() => {
             if (vehicleType === '2wheeler') {
-              navigation.navigate('AllTwoWheelers');
+              navigation.navigate('AllTwoWheelers', {latestOnly: false});
             } else if (vehicleType === '4wheeler') {
-              navigation.navigate('AllFourWheelers');
+              navigation.navigate('AllFourWheelers', {latestOnly: false});
             } else if (vehicleType === 'other') {
-              navigation.navigate('AllOtherVehicles');
+              navigation.navigate('AllOtherVehicles', {latestOnly: false});
             } else {
               console.log('View all vehicles');
             }
@@ -190,6 +183,8 @@ const VehicleScreen = () => {
         {/* Vehicle Grid */}
         <FlatList
           data={filteredData}
+          ListEmptyComponent={!allVehicles.isLoading && !allVehicles.isError ? <LatestVehiclesStatus latest={allVehicles} newVehicles={false} empty /> : null}
+          ListFooterComponent={<LatestVehiclesStatus latest={allVehicles} newVehicles={false} paginate />}
           keyExtractor={catalogKey}
           numColumns={2}
           scrollEnabled={false}

@@ -33,7 +33,7 @@ const CategoryCard = ({ item }) => {
          return;
        }
        if (item.type === 'services') {
-         navigation.navigate('Services');
+         navigation.navigate('Services', {serviceTitle: item.title});
          return;
        }
        navigation.navigate('VehicleScreen', {vehicleType: item.type});

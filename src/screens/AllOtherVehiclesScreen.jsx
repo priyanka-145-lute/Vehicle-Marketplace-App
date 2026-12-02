@@ -7,13 +7,18 @@ import OtherVehicleFilterDrawer, {OTHER_FILTER_DEFAULTS} from '../components/Oth
 import WishlistHeart from '../components/WishlistHeart';
 import NetworkVehicleImage from '../components/NetworkVehicleImage';
 
-import {OTHER_VEHICLES} from '../data/vehicleCatalog';
+import useVehicleListings from '../hooks/useVehicleListings';
+import LatestVehiclesStatus from '../components/LatestVehiclesStatus';
 
-const AllOtherVehiclesScreen = ({navigation}) => {
+
+const AllOtherVehiclesScreen = ({navigation, route}) => {
   const {colors, styles} = useThemeStyles(createStyles);
+  const latestOnly = route?.params?.latestOnly === true;
+  const latest = useVehicleListings(true, latestOnly ? undefined : 'other');
+  const source = latest.vehicles.filter(item => item.vehicleType === 'other');
 
   const [search, setSearch] = useState(''); const [filterVisible, setFilterVisible] = useState(false); const [filters, setFilters] = useState(OTHER_FILTER_DEFAULTS);
-  const vehicles = useMemo(() => OTHER_VEHICLES.filter(item => {
+  const vehicles = useMemo(() => source.filter(item => {
     const searchMatch = item.title.toLowerCase().includes(search.trim().toLowerCase());
     const typeMatch = filters.type === 'All' || item.type === filters.type;
     const fuelMatch = filters.fuel === 'All' || item.fuel === filters.fuel;
@@ -22,12 +27,12 @@ const AllOtherVehiclesScreen = ({navigation}) => {
     const fromMatch = filters.yearFrom === 'Any Year' || item.year >= Number(filters.yearFrom);
     const toMatch = filters.yearTo === 'Any Year' || item.year <= Number(filters.yearTo);
     return searchMatch && typeMatch && fuelMatch && brandMatch && modelMatch && fromMatch && toMatch && item.price >= filters.minPrice && item.price <= filters.maxPrice;
-  }), [filters, search]);
+  }), [filters, search, source]);
   const renderVehicle = ({item}) => <TouchableOpacity activeOpacity={0.85} style={styles.card} onPress={() => navigation.navigate('OtherVehicleDetail', {item, vehicleType: 'other'})}><NetworkVehicleImage uri={item.image} fallbackUri={item.image} style={styles.image} /><View style={styles.titleRow}><Text style={styles.cardTitle} numberOfLines={1}>{item.title}</Text><WishlistHeart item={item} vehicleType="other" style={styles.heart} size={19} color={colors.text} /></View><View style={styles.detailsRow}><Text style={styles.details}>{item.type} • {item.fuel}</Text><Text style={styles.price}>₹ {item.price.toLocaleString('en-IN')}</Text></View></TouchableOpacity>;
   return <SafeAreaView style={styles.container}>
     <View style={styles.header}><TouchableOpacity style={styles.filterButton} onPress={() => setFilterVisible(true)}><Icon name="menu" size={25} color="#fff" /></TouchableOpacity><Text style={styles.heading}>Other Vehicles</Text><View style={styles.spacer} /></View>
     <View style={styles.search}><Icon name="search" size={20} color={colors.textMuted} /><TextInput value={search} onChangeText={setSearch} placeholder="Search other vehicles..." placeholderTextColor={colors.textMuted} style={styles.searchInput} />{search ? <TouchableOpacity onPress={() => setSearch('')}><Icon name="close-circle" size={20} color={colors.textMuted} /></TouchableOpacity> : null}</View>
-    <FlatList data={vehicles} keyExtractor={item => item.id} numColumns={2} renderItem={renderVehicle} columnWrapperStyle={styles.columns} contentContainerStyle={styles.list} showsVerticalScrollIndicator={false} ListEmptyComponent={<View style={styles.empty}><Icon name="bus-outline" size={44} color={colors.textMuted} /><Text style={styles.emptyText}>No vehicles found</Text></View>} />
+    <FlatList data={vehicles} keyExtractor={item => item.id} numColumns={2} renderItem={renderVehicle} columnWrapperStyle={styles.columns} contentContainerStyle={styles.list} showsVerticalScrollIndicator={false} ListFooterComponent={<LatestVehiclesStatus latest={latest} newVehicles={latestOnly} paginate />} ListEmptyComponent={!latest.isLoading && !latest.isError ? <LatestVehiclesStatus latest={latest} newVehicles={latestOnly} empty /> : null} />
     <OtherVehicleFilterDrawer visible={filterVisible} filters={filters} onClose={() => setFilterVisible(false)} onApply={next => {setFilters(next); setFilterVisible(false);}} />
   </SafeAreaView>;
 };

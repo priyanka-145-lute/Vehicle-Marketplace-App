@@ -9,6 +9,7 @@ jest.mock('@react-native-async-storage/async-storage', () => ({getItem: jest.fn(
 jest.mock('react-native-vector-icons/Ionicons', () => 'Icon');
 jest.mock('react-native-safe-area-context', () => ({SafeAreaView: require('react-native').View}));
 jest.mock('../src/components/NetworkVehicleImage', () => 'VehicleImage');
+jest.mock('../src/redux/api', () => ({useGetVehicleDetailsQuery: () => ({})}));
 jest.mock('../src/data/vehicleCatalog', () => {
   const {Image} = require('react-native');
   jest.spyOn(Image, 'resolveAssetSource').mockImplementation(source => ({uri: source.testUri}));
@@ -37,17 +38,15 @@ test.each([
   TWO_WHEELERS.find(item => item.imageKey === 'ather'),
   CARS.find(item => item.imageKey === 'city'),
   OTHER_VEHICLES.find(item => item.imageKey === 'jcb'),
-])('$title keeps its own photo, usage and specification details', async item => {
+])('$title without a backend ListingId cannot show demo details', async item => {
   let tree;
   await act(async () => {
     tree = create(<TwoWheelerDetailScreen navigation={{goBack: jest.fn(), push: jest.fn()}} route={{params: {item, vehicleType: item.vehicleType}}} />);
   });
-  const gallery = tree.root.findByType(FlatList);
-  expect(gallery.props.data).toEqual([item.image]);
+  expect(tree.root.findAllByType(FlatList)).toHaveLength(0);
   const text = tree.root.findAllByType(Text).map(node => node.props.children);
-  for (const value of [item.title, item.usage, item.engine, item.description, item.sellerName]) {
-    expect(text).toContain(value);
-  }
-  expect(text).not.toContain('Till Mar 2025');
+  expect(text).toContain('Vehicle details unavailable.');
+  expect(text).not.toContain(item.title);
+  expect(text).not.toContain(item.sellerName);
   await act(async () => tree.unmount());
 });

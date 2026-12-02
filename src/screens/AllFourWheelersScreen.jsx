@@ -7,15 +7,20 @@ import FourWheelerFilterDrawer, {FOUR_WHEELER_FILTER_DEFAULTS} from '../componen
 import WishlistHeart from '../components/WishlistHeart';
 import NetworkVehicleImage from '../components/NetworkVehicleImage';
 
-import {CARS} from '../data/vehicleCatalog';
+import useVehicleListings from '../hooks/useVehicleListings';
+import LatestVehiclesStatus from '../components/LatestVehiclesStatus';
 
-const AllFourWheelersScreen = ({navigation}) => {
+
+const AllFourWheelersScreen = ({navigation, route}) => {
   const {colors, styles} = useThemeStyles(createStyles);
+  const latestOnly = route?.params?.latestOnly === true;
+  const latest = useVehicleListings(true, latestOnly ? undefined : '4wheeler');
+  const source = latest.vehicles.filter(item => item.vehicleType === '4wheeler');
 
   const [search, setSearch] = useState('');
   const [filterVisible, setFilterVisible] = useState(false);
   const [filters, setFilters] = useState(FOUR_WHEELER_FILTER_DEFAULTS);
-  const filteredCars = useMemo(() => CARS.filter(item => {
+  const filteredCars = useMemo(() => source.filter(item => {
     const searchMatch = item.title.toLowerCase().includes(search.trim().toLowerCase());
     const brandMatch = filters.brand === 'All Brands' || item.brand === filters.brand;
     const modelMatch = filters.model === 'All Models' || item.model === filters.model;
@@ -26,14 +31,14 @@ const AllFourWheelersScreen = ({navigation}) => {
     const toMatch = filters.yearTo === 'Any Year' || item.year <= Number(filters.yearTo);
     const ownerMatch = filters.owner === 'Any' || item.owner === filters.owner;
     return searchMatch && brandMatch && modelMatch && fuelMatch && transmissionMatch && bodyMatch && fromMatch && toMatch && ownerMatch && item.price >= filters.minPrice && item.price <= filters.maxPrice;
-  }), [filters, search]);
+  }), [filters, search, source]);
 
   const renderCar = ({item}) => <TouchableOpacity activeOpacity={0.85} style={styles.card} onPress={() => navigation.navigate('FourWheelerDetail', {item, vehicleType: '4wheeler'})}><NetworkVehicleImage uri={item.image} fallbackUri={item.image} style={styles.image} /><View style={styles.titleRow}><Text style={styles.cardTitle} numberOfLines={1}>{item.title}</Text><WishlistHeart item={item} vehicleType="4wheeler" style={styles.heart} size={19} color={colors.text} /></View><View style={styles.detailsRow}><Text style={styles.details}>{item.fuel} • {item.transmission}</Text><Text style={styles.price}>₹ {item.price.toLocaleString('en-IN')}</Text></View></TouchableOpacity>;
 
   return <SafeAreaView style={styles.container}>
     <View style={styles.header}><TouchableOpacity style={styles.filterButton} onPress={() => setFilterVisible(true)}><Icon name="menu" size={25} color="#fff" /></TouchableOpacity><Text style={styles.heading}>Four Wheeler</Text><View style={styles.spacer} /></View>
     <View style={styles.search}><Icon name="search" size={20} color={colors.textMuted} /><TextInput value={search} onChangeText={setSearch} placeholder="Search cars..." placeholderTextColor={colors.textMuted} style={styles.searchInput} />{search ? <TouchableOpacity onPress={() => setSearch('')}><Icon name="close-circle" size={20} color={colors.textMuted} /></TouchableOpacity> : null}</View>
-    <FlatList data={filteredCars} keyExtractor={item => item.id} numColumns={2} renderItem={renderCar} columnWrapperStyle={styles.columns} contentContainerStyle={styles.list} showsVerticalScrollIndicator={false} ListEmptyComponent={<View style={styles.empty}><Icon name="car-outline" size={44} color={colors.textMuted} /><Text style={styles.emptyText}>No four wheelers found</Text></View>} />
+    <FlatList data={filteredCars} keyExtractor={item => item.id} numColumns={2} renderItem={renderCar} columnWrapperStyle={styles.columns} contentContainerStyle={styles.list} showsVerticalScrollIndicator={false} ListFooterComponent={<LatestVehiclesStatus latest={latest} newVehicles={latestOnly} paginate />} ListEmptyComponent={!latest.isLoading && !latest.isError ? <LatestVehiclesStatus latest={latest} newVehicles={latestOnly} empty /> : null} />
     <FourWheelerFilterDrawer visible={filterVisible} filters={filters} onClose={() => setFilterVisible(false)} onApply={next => {setFilters(next); setFilterVisible(false);}} />
   </SafeAreaView>;
 };

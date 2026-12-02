@@ -1,37 +1,5 @@
 import {serviceImages} from './partsServiceImages';
 
-export const bannerData = [
-  {
-    id: '1',
-    image:
-       'https://images.unsplash.com/photo-1492144534655-ae79c964c9d7?q=80&w=1200&auto=format&fit=crop',
-  },
-
-   {
-    id: '2',
-    image:
-      'https://images.unsplash.com/photo-1492144534655-ae79c964c9d7?q=80&w=1200&auto=format&fit=crop',
-  },
-
-   {
-    id: '3',
-    image:
-      'https://images.unsplash.com/photo-1503376780353-7e6692767b70?q=80&w=1200&auto=format&fit=crop',
-  },
-
-   {
-    id: '4',
-    image:
-      'https://images.unsplash.com/photo-1503376780353-7e6692767b70?q=80&w=1200&auto=format&fit=crop',
-  },
-
-   {
-    id: '5',
-    image:
-      'https://images.unsplash.com/photo-1503376780353-7e6692767b70?q=80&w=1200&auto=format&fit=crop',
-  },
-];
-
 export const categoryData = [
   {
     id: '1',
@@ -62,24 +30,24 @@ export const categoryData = [
 
   {
     id: '4',
-    title: 'Two Wheeler Old Parts',
-    subtitle: 'Genuine parts for top performance',
-    type: '2wheeler-parts',
-    image: require('../assets/images/parts/two-wheeler-parts.png'),
+    title: 'Two Wheeler Services',
+    subtitle: 'Washing, servicing and care for bikes and scooters',
+    type: 'services',
+    image: serviceImages.s1,
   },
 
   {
     id: '5',
-    title: 'Four Wheeler Old Parts',
-    subtitle: 'Quality parts for longer car life',
-    type: '4wheeler-parts',
-    image: require('../assets/images/parts/four-wheeler-parts.png'),
+    title: 'Four Wheeler Services',
+    subtitle: 'Washing, servicing and care for your car',
+    type: 'services',
+    image: serviceImages.s2,
   },
 
   {
     id: '6',
-    title: 'All Vehicle Services',
-    subtitle: 'Inspection, insurance, repairs and more',
+    title: 'Commercial Vehicle Services',
+    subtitle: 'Servicing and care for commercial vehicles',
     type: 'services',
     image: serviceImages.s2,
   },

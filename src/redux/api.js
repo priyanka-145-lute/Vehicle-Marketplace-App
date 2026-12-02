@@ -1,7 +1,8 @@
 import {createApi, fetchBaseQuery} from '@reduxjs/toolkit/query/react';
 import {canRefreshSession, clearSession, isRefreshRejected, renewSession, setSession} from './authSlice';
+import {getVehicleType, mapLatestVehicles, mapVehicleDetails} from '../data/latestVehicles';
 
-export const BASE_URL = 'https://autoadmin.growlinkstech.in/api/';
+export const BASE_URL = 'https://apipro.gadidekho.online/api/';
 
 const REFRESH_URL = 'AuthCustomer/refreshtoken';
 const LOGOUT_URL = 'AuthCustomer/logout';
@@ -65,6 +66,30 @@ export const api = createApi({
   reducerPath: 'api',
   baseQuery: baseQueryWithRefresh,
   endpoints: builder => ({
+    getVehicleDetails: builder.query({
+      query: listingId => ({
+        url: 'VehicleListing/VehicledetailListingId', method: 'POST', body: {ListingId: String(listingId)}, timeout: 15000,
+        validateStatus: (response, body) => response.status >= 200 && response.status < 300 && body?.success === true && body.data &&
+          String(body.data.listingId) === String(listingId) && Boolean(getVehicleType(body.data.vehicleTypeName)) && body.data.price != null && Number.isFinite(Number(body.data.price)),
+      }),
+      transformResponse: response => mapVehicleDetails(response.data),
+    }),
+    getVehiclesByType: builder.query({
+      query: ({page = 1, typeId}) => ({
+        url: 'VehicleListing/VehicleBytypeid', method: 'POST', body: {PageNumber: String(page), vehicletypeid: String(typeId)},
+        timeout: 15000,
+        validateStatus: (response, body) => response.status >= 200 && response.status < 300 && body?.success === true && Array.isArray(body.data),
+      }),
+      transformResponse: response => ({vehicles: mapLatestVehicles(response.data), hasMore: response.data.length > 0}),
+    }),
+    getLatestVehicles: builder.query({
+      query: (page = 1) => ({
+        url: 'VehicleListing/GetLatestVehicle', method: 'POST', body: {PageNumber: String(page)},
+        timeout: 15000,
+        validateStatus: (response, body) => response.status >= 200 && response.status < 300 && body?.success === true && Array.isArray(body.data),
+      }),
+      transformResponse: response => ({vehicles: mapLatestVehicles(response.data), hasMore: response.data.length > 0}),
+    }),
     logout: builder.mutation({
       query: body => ({url: LOGOUT_URL, method: 'POST', body, timeout: 10000}),
     }),
@@ -128,6 +153,9 @@ export const api = createApi({
 export const {useGetVehiclesQuery, useRegisterUserMutation, useSendOtpMutation, useVerifyOtpMutation, useRefreshTokenMutation} = api;
 export const {useGetCountriesQuery, useGetStatesQuery, useGetCitiesQuery, useGetAreasQuery} = api;
 export const {useGetBannersQuery} = api;
+export const {useGetLatestVehiclesQuery} = api;
+export const {useGetVehiclesByTypeQuery} = api;
+export const {useGetVehicleDetailsQuery} = api;
 export const {useGetBrandsQuery} = api;
 export const {useGetVehicleTypesQuery} = api;
 export const {useGetVehicleCategoriesQuery} = api;

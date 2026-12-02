@@ -7,16 +7,21 @@ import TwoWheelerFilterDrawer, {TWO_WHEELER_FILTER_DEFAULTS} from '../components
 import WishlistHeart from '../components/WishlistHeart';
 import NetworkVehicleImage from '../components/NetworkVehicleImage';
 
-import {TWO_WHEELERS} from '../data/vehicleCatalog';
+import useVehicleListings from '../hooks/useVehicleListings';
+import LatestVehiclesStatus from '../components/LatestVehiclesStatus';
 
-const AllTwoWheelersScreen = ({navigation}) => {
+
+const AllTwoWheelersScreen = ({navigation, route}) => {
   const {colors, styles} = useThemeStyles(createStyles);
+  const latestOnly = route?.params?.latestOnly === true;
+  const latest = useVehicleListings(true, latestOnly ? undefined : '2wheeler');
+  const source = latest.vehicles.filter(item => item.vehicleType === '2wheeler');
 
   const [search, setSearch] = useState('');
   const [filterVisible, setFilterVisible] = useState(false);
   const [filters, setFilters] = useState(TWO_WHEELER_FILTER_DEFAULTS);
 
-  const filteredVehicles = useMemo(() => TWO_WHEELERS.filter(item => {
+  const filteredVehicles = useMemo(() => source.filter(item => {
     const searchMatches = item.title.toLowerCase().includes(search.trim().toLowerCase());
     const typeMatches = filters.type === 'All' || item.type === filters.type;
     const fuelMatches = filters.fuel === 'All' || item.fuel === filters.fuel;
@@ -26,7 +31,7 @@ const AllTwoWheelersScreen = ({navigation}) => {
     const brandMatches = filters.brand === 'All Brands' || item.brand === filters.brand;
     const modelMatches = filters.model === 'All Models' || item.model === filters.model;
     return searchMatches && typeMatches && fuelMatches && priceMatches && fromMatches && toMatches && brandMatches && modelMatches;
-  }), [filters, search]);
+  }), [filters, search, source]);
 
   const openFilters = () => setFilterVisible(true);
 
@@ -54,7 +59,7 @@ const AllTwoWheelersScreen = ({navigation}) => {
         {search ? <TouchableOpacity onPress={() => setSearch('')}><Icon name="close-circle" size={20} color={colors.textMuted} /></TouchableOpacity> : null}
       </View>
 
-      <FlatList data={filteredVehicles} keyExtractor={item => item.id} numColumns={2} renderItem={renderVehicle} columnWrapperStyle={styles.columns} contentContainerStyle={styles.list} showsVerticalScrollIndicator={false} ListEmptyComponent={<View style={styles.empty}><Icon name="search-outline" size={42} color={colors.textMuted} /><Text style={styles.emptyText}>No two wheelers found</Text></View>} />
+      <FlatList data={filteredVehicles} keyExtractor={item => item.id} numColumns={2} renderItem={renderVehicle} columnWrapperStyle={styles.columns} contentContainerStyle={styles.list} showsVerticalScrollIndicator={false} ListFooterComponent={<LatestVehiclesStatus latest={latest} newVehicles={latestOnly} paginate />} ListEmptyComponent={!latest.isLoading && !latest.isError ? <LatestVehiclesStatus latest={latest} newVehicles={latestOnly} empty /> : null} />
 
       <TwoWheelerFilterDrawer visible={filterVisible} filters={filters} onClose={() => setFilterVisible(false)} onApply={nextFilters => {setFilters(nextFilters); setFilterVisible(false);}} />
     </SafeAreaView>

@@ -6,7 +6,7 @@ import NetworkVehicleImage from '../components/NetworkVehicleImage';
 import {useThemeStyles} from '../theme/colors';
 
 const EMPTY_SERVICE = {name: '', description: '', image: ''};
-const EMPTY_BUSINESS = {name: '', shortDescription: '', longDescription: '', image: ''};
+const EMPTY_BUSINESS = {name: '', address: '', shortDescription: '', longDescription: '', image: ''};
 const SECTIONS = {
   VendorServices: {title: 'Services', icon: 'construct-outline', empty: []},
   VendorImages: {title: 'Images', icon: 'images-outline', empty: []},
@@ -56,7 +56,10 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
     if (!storageKey) {return;}
     let active = true;
     AsyncStorage.getItem(storageKey).then(raw => {
-      const value = raw === null ? section.empty : JSON.parse(raw);
+      let value = raw === null ? section.empty : JSON.parse(raw);
+      if (!isImages && !isServices && value && typeof value === 'object' && value.address === undefined) {
+        value = {...value, address: ''};
+      }
       const valid = isImages ? Array.isArray(value) && value.every(uri => typeof uri === 'string')
         : isServices ? Array.isArray(value) && value.every(row => isTextRecord(row, EMPTY_SERVICE))
         : isTextRecord(value, EMPTY_BUSINESS);
@@ -161,13 +164,14 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
             <View style={[styles.card, styles.form]}>
               {imageField(data.image, 'banner image', uri => setData(current => ({...current, image: uri})))}
               {field('Business name', data.name, name => setData(current => ({...current, name})), {maxLength: 80})}
+              {field('Address', data.address, address => setData(current => ({...current, address})), {multiline: true, maxLength: 300})}
               {field('Short description', data.shortDescription, shortDescription => setData(current => ({...current, shortDescription})), {multiline: true, maxLength: 120})}
               {field('Long description', data.longDescription, longDescription => setData(current => ({...current, longDescription})), {multiline: true, maxLength: 1000})}
             </View>
             <Button title="Save Business Details" disabled={busy} onPress={() => {
               const name = data.name.trim();
               if (!name) {setError('Enter a business name.'); return;}
-              save({...data, name, shortDescription: data.shortDescription.trim(), longDescription: data.longDescription.trim()}, navigation.goBack);
+              save({...data, name, address: data.address.trim(), shortDescription: data.shortDescription.trim(), longDescription: data.longDescription.trim()}, navigation.goBack);
             }} />
           </>}
         {busy && <ActivityIndicator accessibilityLabel="Working" color="#ef4444" />}

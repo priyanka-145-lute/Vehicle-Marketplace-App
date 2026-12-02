@@ -5,6 +5,63 @@ import {store} from '../src/redux/store';
 import {setSession} from '../src/redux/authSlice';
 
 const originalFetch = global.fetch;
+
+test('vehicle details posts exact ListingId with the saved token and maps the detail response gallery', async () => {
+  const payload = {success: true, data: {listingId: 11, listingTitle: 'Backend car', vehicleTypeName: 'Four-Wheeler', price: 510000, registrationYear: 2017, images: [{imagePath: '/Images/second.jpeg', isPrimary: false}, {imagePath: '/Images/primary.jpeg', isPrimary: true}], dealer: {dealerName: 'Test Dealer', mobileNo: '9000000000', isVerified: true}, features: [], similarVehicles: []}};
+  global.fetch = jest.fn(async () => new global.Response(JSON.stringify(payload), {status: 200, headers: {'Content-Type': 'application/json'}}));
+  store.dispatch(setSession({accessToken: 'detail-session-token'}));
+  const request = store.dispatch(api.endpoints.getVehicleDetails.initiate(11));
+  const details = await request.unwrap();
+  const sent = global.fetch.mock.calls[0][0];
+  expect(sent.url).toBe(`${BASE_URL}VehicleListing/VehicledetailListingId`);
+  expect(sent.method).toBe('POST');
+  expect(sent.headers.get('Authorization')).toBe('Bearer detail-session-token');
+  expect(JSON.parse(await sent.clone().text())).toEqual({ListingId: '11'});
+  expect(details).toMatchObject({listingId: 11, title: 'Backend car', registrationYear: 2017, gallery: ['https://apipro.gadidekho.online/Images/primary.jpeg', 'https://apipro.gadidekho.online/Images/second.jpeg'], dealer: payload.data.dealer});
+  request.unsubscribe();
+});
+
+test.each([{success: false, data: null}, {success: true, data: {listingId: 12, vehicleTypeName: 'Four-Wheeler', price: 10}}])('rejects failed or mismatched vehicle details responses', async payload => {
+  global.fetch = jest.fn(async () => new global.Response(JSON.stringify(payload), {status: 200, headers: {'Content-Type': 'application/json'}}));
+  const request = store.dispatch(api.endpoints.getVehicleDetails.initiate(11));
+  await expect(request.unwrap()).rejects.toMatchObject({status: 200});
+  request.unsubscribe();
+});
+
+test.each([2000, 2001, 2002])('vehicles by type posts the documented string fields for type %s using the active token', async typeId => {
+  global.fetch = jest.fn(async () => new global.Response(JSON.stringify({success: true, data: []}), {status: 200, headers: {'Content-Type': 'application/json'}}));
+  store.dispatch(setSession({accessToken: 'type-session-token'}));
+  const request = store.dispatch(api.endpoints.getVehiclesByType.initiate({page: 2, typeId}));
+  await expect(request.unwrap()).resolves.toEqual({vehicles: [], hasMore: false});
+  const sent = global.fetch.mock.calls[0][0];
+  expect(sent.url).toBe(`${BASE_URL}VehicleListing/VehicleBytypeid`);
+  expect(sent.method).toBe('POST');
+  expect(sent.headers.get('Authorization')).toBe('Bearer type-session-token');
+  expect(JSON.parse(await sent.clone().text())).toEqual({PageNumber: '2', vehicletypeid: String(typeId)});
+  request.unsubscribe();
+});
+
+test('latest vehicles posts PageNumber with the active token and maps the documented listing fields', async () => {
+  const row = {ListingId: 21, VEHICLETYPENAME: 'Four-Wheeler', CATEGORYNAME: 'SUV', ListingTitle: 'Test car', FUELNAME: 'Petrol', TRANSMISSIONNAME: 'Manual', Price: 700000, PrimaryImagePath: '/Images/vehiclelistings/test.jpeg'};
+  global.fetch = jest.fn(async () => new global.Response(JSON.stringify({success: true, data: [row]}), {status: 200, headers: {'Content-Type': 'application/json'}}));
+  store.dispatch(setSession({accessToken: 'latest-session-token'}));
+  const request = store.dispatch(api.endpoints.getLatestVehicles.initiate(2));
+  const result = await request.unwrap();
+  const sent = global.fetch.mock.calls[0][0];
+  expect(sent.url).toBe(`${BASE_URL}VehicleListing/GetLatestVehicle`);
+  expect(sent.method).toBe('POST');
+  expect(sent.headers.get('Authorization')).toBe('Bearer latest-session-token');
+  expect(JSON.parse(await sent.clone().text())).toEqual({PageNumber: '2'});
+  expect(result.vehicles[0]).toMatchObject({id: 'listing-21', listingId: 21, vehicleType: '4wheeler', title: 'Test car', price: 700000, image: 'https://apipro.gadidekho.online/Images/vehiclelistings/test.jpeg'});
+  request.unsubscribe();
+});
+
+test('latest vehicles rejects unsuccessful backend envelopes rather than showing demo listings', async () => {
+  global.fetch = jest.fn(async () => new global.Response(JSON.stringify({success: false, data: []}), {status: 200, headers: {'Content-Type': 'application/json'}}));
+  const request = store.dispatch(api.endpoints.getLatestVehicles.initiate(1));
+  await expect(request.unwrap()).rejects.toMatchObject({status: 200});
+  request.unsubscribe();
+});
 beforeEach(() => {jest.useFakeTimers();});
 afterEach(() => {
   store.dispatch(api.util.resetApiState());

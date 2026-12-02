@@ -18,9 +18,9 @@
     "semantic_hash": ""
   },
   "__tests__/Account.test.jsx": {
-    "mtime": 1794918951.3953898,
-    "seen": 1794918971.2843585,
-    "ast_hash": "c9e533498a4934304b2d79d0e5a6a542",
+    "mtime": 1796134865.385048,
+    "seen": 1796134910.6634798,
+    "ast_hash": "4461e24e366167900020a8c66673adfa",
     "semantic_hash": ""
   },
   "__tests__/App.test.tsx": {
@@ -174,9 +174,9 @@
     "semantic_hash": ""
   },
   "src/components/CategoryCard.jsx": {
-    "mtime": 1795072112.0889943,
-    "seen": 1795072183.4311354,
-    "ast_hash": "52a586f04e898824b993b1123e1d3f52",
+    "mtime": 1796122815.3049188,
+    "seen": 1796122861.2849262,
+    "ast_hash": "fa5797ede8e1f8960edf2bbe2e93897e",
     "semantic_hash": ""
   },
   "src/components/CategoryTab.jsx": {
@@ -264,9 +264,9 @@
     "semantic_hash": ""
   },
   "src/data/dummyData.jsx": {
-    "mtime": 1795072203.2655077,
-    "seen": 1795092610.3000584,
-    "ast_hash": "6afd9e382ebf9b03cb7504bbff841fb7",
+    "mtime": 1796129220.1383376,
+    "seen": 1796129269.084806,
+    "ast_hash": "7d4d80beff238486b876914634156507",
     "semantic_hash": ""
   },
   "src/data/ehicleData.jsx": {
@@ -300,21 +300,21 @@
     "semantic_hash": ""
   },
   "src/screens/AllFourWheelersScreen.jsx": {
-    "mtime": 1795071071.9182422,
-    "seen": 1795071237.8656392,
-    "ast_hash": "3ee637408757df15e6c5fef632c97d20",
+    "mtime": 1796128242.8772914,
+    "seen": 1796128352.4005773,
+    "ast_hash": "ce80e89a96149994976976795703fee6",
     "semantic_hash": ""
   },
   "src/screens/AllOtherVehiclesScreen.jsx": {
-    "mtime": 1795071071.9212456,
-    "seen": 1795071237.8656392,
-    "ast_hash": "ead091eb1e8d0006592582d86b97809a",
+    "mtime": 1796128242.883507,
+    "seen": 1796128352.4005773,
+    "ast_hash": "088b4b019c8249dd595df11aa2cf78c0",
     "semantic_hash": ""
   },
   "src/screens/AllTwoWheelersScreen.jsx": {
-    "mtime": 1795071071.9202418,
-    "seen": 1795071237.8656392,
-    "ast_hash": "1ae963f854107584540809d0af269320",
+    "mtime": 1796128242.8557334,
+    "seen": 1796128352.4005773,
+    "ast_hash": "91564d607d122904f21690b580707332",
     "semantic_hash": ""
   },
   "src/screens/CarScreen.jsx": {
@@ -360,27 +360,27 @@
     "semantic_hash": ""
   },
   "src/screens/ServiceDetailsScreen.jsx": {
-    "mtime": 1795072080.9382012,
-    "seen": 1795072183.4311354,
-    "ast_hash": "4b05261da0c6debc7f92b7f4403b02c2",
+    "mtime": 1796127144.1914425,
+    "seen": 1796127171.9339173,
+    "ast_hash": "f52a1c00293d64989b16b2fa89df9844",
     "semantic_hash": ""
   },
   "src/screens/ServicesScreen.jsx": {
-    "mtime": 1795072111.5403583,
-    "seen": 1795072183.4311354,
-    "ast_hash": "b55a505a66dd78332cb50bbb020f4060",
+    "mtime": 1796126674.617717,
+    "seen": 1796126700.2451115,
+    "ast_hash": "e78ed7f1831d8c555fb2aa512ed2b140",
     "semantic_hash": ""
   },
   "src/screens/TwoWheelerDetailScreen.jsx": {
-    "mtime": 1795092610.4841661,
-    "seen": 1795092626.304545,
-    "ast_hash": "6b33027c41d7159be5fca42c4b6d51aa",
+    "mtime": 1796129220.1383376,
+    "seen": 1796129269.084806,
+    "ast_hash": "008c3563c84dc727ac2493a5daba9164",
     "semantic_hash": ""
   },
   "src/screens/VehicleScreen.jsx": {
-    "mtime": 1795070945.3967757,
-    "seen": 1795071237.8656392,
-    "ast_hash": "0bf8dc069290c62c8f489b554d20e05a",
+    "mtime": 1796129220.1383376,
+    "seen": 1796129269.084806,
+    "ast_hash": "44308f894eaf5dcdba52a148efe30c86",
     "semantic_hash": ""
   },
   "src/screens/WishlistScreen.jsx": {
@@ -600,9 +600,9 @@
     "semantic_hash": ""
   },
   "__tests__/Api.test.js": {
-    "mtime": 1793192860.6485703,
-    "seen": 1793192885.2150366,
-    "ast_hash": "0d41e9b51c38958e23aa89aeac03c05e",
+    "mtime": 1796128891.006858,
+    "seen": 1796128943.6847332,
+    "ast_hash": "54ab3c75598bba099047bb811fd46bb9",
     "semantic_hash": ""
   },
   "src/redux/store.js": {
@@ -636,9 +636,9 @@
     "semantic_hash": ""
   },
   "src/redux/api.js": {
-    "mtime": 1793193349.5001962,
-    "seen": 1793193383.1995325,
-    "ast_hash": "5516f4f98bbaebd1683d4a5730f1e3fc",
+    "mtime": 1796128890.5345254,
+    "seen": 1796128943.6847332,
+    "ast_hash": "663e02ccdc908bd74815b80812fb8c99",
     "semantic_hash": ""
   },
   "src/redux/README.md": {
@@ -708,21 +708,21 @@
     "semantic_hash": ""
   },
   "__tests__/VehicleLayout.test.jsx": {
-    "mtime": 1795071072.2313607,
-    "seen": 1795071237.8656392,
-    "ast_hash": "e2239ed8f5a4096853492be51aa76680",
+    "mtime": 1796128242.7954879,
+    "seen": 1796128352.4005773,
+    "ast_hash": "8cb41b655c2c41bcab65881d7522d129",
     "semantic_hash": ""
   },
   "__tests__/HomeLayout.test.jsx": {
-    "mtime": 1795070138.549111,
-    "seen": 1795070156.9906905,
-    "ast_hash": "6376fa82978bc75dd0c4e9e8c199b7d6",
+    "mtime": 1796122815.3069258,
+    "seen": 1796122861.2849262,
+    "ast_hash": "d48493f635048d241831620c489cb50b",
     "semantic_hash": ""
   },
   "__tests__/PartsServices.test.jsx": {
-    "mtime": 1795072153.113303,
-    "seen": 1795072183.4311354,
-    "ast_hash": "ddb0060506a2e63b1d5617bcb108eec2",
+    "mtime": 1796127144.1914425,
+    "seen": 1796127171.9339173,
+    "ast_hash": "28eddeb0b98ba5f64d0160a3e80c4135",
     "semantic_hash": ""
   },
   "__tests__/WishlistCards.test.jsx": {
@@ -738,9 +738,9 @@
     "semantic_hash": ""
   },
   "src/screens/VendorSetup.jsx": {
-    "mtime": 1794919394.8829055,
-    "seen": 1794919411.8484666,
-    "ast_hash": "0dc6fe93db7de218e65e8ac0ca182a4a",
+    "mtime": 1796134865.1391406,
+    "seen": 1796134910.6634798,
+    "ast_hash": "91e40d8dd496c044d0ccfb9002c358e9",
     "semantic_hash": ""
   },
   "src/assets/images/home-automotive-hero.jpg": {
@@ -756,9 +756,9 @@
     "semantic_hash": ""
   },
   "__tests__/VehicleDemo.test.jsx": {
-    "mtime": 1795071215.6584466,
-    "seen": 1795071237.8656392,
-    "ast_hash": "0257501003d61dbefe53152b77578bd4",
+    "mtime": 1796129242.055537,
+    "seen": 1796129269.084806,
+    "ast_hash": "606428abed38a9a317f59e6b41345bc7",
     "semantic_hash": ""
   },
   "src/data/vehicleImageSources.json": {
@@ -1035,6 +1035,36 @@
     "mtime": 1795072059.0202296,
     "seen": 1795072183.4311354,
     "ast_hash": "ca229c4f2abe4016cce57e6601af0920",
+    "semantic_hash": ""
+  },
+  "__tests__/LatestVehicles.test.jsx": {
+    "mtime": 1796128289.3088343,
+    "seen": 1796128352.4005773,
+    "ast_hash": "3907faa4f637e37d9b9d2281ad4c2a84",
+    "semantic_hash": ""
+  },
+  "src/components/LatestVehiclesStatus.jsx": {
+    "mtime": 1796128218.7518408,
+    "seen": 1796128352.4005773,
+    "ast_hash": "7b8ee8cf5530480ad7bcc46260364816",
+    "semantic_hash": ""
+  },
+  "src/data/latestVehicles.js": {
+    "mtime": 1796128890.3203397,
+    "seen": 1796128943.6847332,
+    "ast_hash": "f5ebc30d53ef5d97795afd8dd724d571",
+    "semantic_hash": ""
+  },
+  "src/hooks/useVehicleListings.js": {
+    "mtime": 1796128218.4937878,
+    "seen": 1796128352.4005773,
+    "ast_hash": "ea23fe499e5fa5b8566026b5436d3a28",
+    "semantic_hash": ""
+  },
+  "__tests__/VehicleDetails.test.jsx": {
+    "mtime": 1796129220.4465256,
+    "seen": 1796129269.084806,
+    "ast_hash": "86ce984cf19e7437b7a1b537fb1fc07d",
     "semantic_hash": ""
   }
 }
