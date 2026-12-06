@@ -5,6 +5,7 @@ import {FlatList, Linking, Text, TouchableOpacity} from 'react-native';
 import TwoWheelerDetailScreen from '../src/screens/TwoWheelerDetailScreen';
 import {mapVehicleDetails} from '../src/data/latestVehicles';
 import {useGetVehicleDetailsQuery} from '../src/redux/api';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 jest.mock('../src/redux/api', () => ({useGetVehicleDetailsQuery: jest.fn()}));
 jest.mock('@react-native-async-storage/async-storage', () => ({getItem: jest.fn(), setItem: jest.fn()}));
 jest.mock('react-native-vector-icons/Ionicons', () => 'Icon');
@@ -21,6 +22,48 @@ const payload = {
 };
 const render = item => <TwoWheelerDetailScreen navigation={{goBack: jest.fn(), push: jest.fn()}} route={{params: {item}}} />;
 
+test('enquiry changes to Chat Again after returning to a vehicle with an existing chat', async () => {
+  AsyncStorage.getItem.mockResolvedValue(null);
+  useGetVehicleDetailsQuery.mockReturnValue({currentData: mapVehicleDetails(payload)});
+  let onFocus;
+  const navigation = {navigate: jest.fn(), addListener: jest.fn((event, callback) => {onFocus = callback; return jest.fn();})};
+  let tree;
+  await act(async () => {tree = create(<TwoWheelerDetailScreen navigation={navigation} route={{params: {listingId: 11}}} />);});
+  const button = label => tree.root.findAllByType(TouchableOpacity).find(node => node.props.accessibilityLabel === label);
+  expect(button('Enquire Now')).toBeDefined();
+  AsyncStorage.getItem.mockResolvedValue(JSON.stringify([{vehicleDetails: {listingId: '11', vehicleType: '4wheeler'}}]));
+  await act(async () => onFocus());
+  expect(button('Chat Again')).toBeDefined();
+  await act(async () => button('Chat Again').props.onPress());
+  expect(navigation.navigate.mock.calls[0][1].params.enquiry.listingId).toBe('11');
+  await act(async () => tree.update(<TwoWheelerDetailScreen navigation={navigation} route={{params: {listingId: 12}}} />));
+  expect(button('Enquire Now')).toBeDefined();
+  await act(async () => tree.unmount());
+  AsyncStorage.getItem.mockResolvedValue(null);
+});
+
+test.each(['Two-Wheeler', 'Four-Wheeler'])('%s opens Messages with a two-line vehicle summary', async vehicleTypeName => {
+  const details = mapVehicleDetails({...payload, vehicleTypeName});
+  useGetVehicleDetailsQuery.mockReturnValue({currentData: details});
+  const navigate = jest.fn();
+  let tree;
+  await act(async () => {tree = create(<TwoWheelerDetailScreen navigation={{navigate, goBack: jest.fn()}} route={{params: {listingId: 11}}} />);});
+  const buttons = tree.root.findAllByType(TouchableOpacity);
+  expect(tree.root.findAllByType(Text).some(node => node.props.children === 'Want to know more?')).toBe(false);
+  await act(async () => buttons.find(node => node.props.accessibilityLabel === 'Enquire Now').props.onPress());
+  expect(navigate).toHaveBeenCalledWith('BottomTabs', {
+    screen: 'Messages',
+    params: {
+      enquiryId: expect.any(String),
+      enquiry: expect.objectContaining({listingId: '11', vehicleType: details.vehicleType, name: 'Backend Dealer', vehicle: 'Backend vehicle', image: details.image || details.gallery[0]}),
+    },
+  });
+  const summary = navigate.mock.calls[0][1].params.enquiry.summary;
+  expect(summary.split('\n')).toHaveLength(2);
+  expect(summary).toContain('5,10,000');
+  expect(summary).toContain('2017');
+  await act(async () => tree.unmount());
+});
 test.each(['Two-Wheeler', 'Four-Wheeler', 'Commercial Vehicle'])('%s uses fetched details, gallery and dealer rather than card or demo information', async vehicleTypeName => {
   const details = mapVehicleDetails({...payload, vehicleTypeName});
   useGetVehicleDetailsQuery.mockReturnValue({currentData: details});

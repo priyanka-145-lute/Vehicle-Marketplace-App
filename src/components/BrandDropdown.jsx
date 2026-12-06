@@ -3,12 +3,14 @@ import {ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View}
 import {useGetBrandsQuery} from '../redux/api';
 import {useThemeStyles} from '../theme/colors';
 
-const BrandDropdown = ({vehicleType, vehicleTypeId, value, onChange, open, onOpenChange, enabled = true, disabled = false, compact = false, placeholder = 'Select brand'}) => {
+const BrandDropdown = ({vehicleType, vehicleTypeId, category, value, onChange, open, onOpenChange, enabled = true, disabled = false, compact = false, placeholder = 'Select brand'}) => {
   const {styles} = useThemeStyles(createStyles);
   const {currentData, isFetching, isError, refetch} = useGetBrandsQuery(undefined, {skip: !enabled});
   const failed = isError || (currentData && (currentData.success !== true || !Array.isArray(currentData.data)));
+  const matchesCategory = item => category === '4 Wheeler' ? item.VEHICLETYPENAME === 'Car' : category === '2 Wheeler' ? ['Bike', 'Scooter'].includes(item.VEHICLETYPENAME) : !['Car', 'Bike', 'Scooter'].includes(item.VEHICLETYPENAME);
   const brands = !failed && Array.isArray(currentData?.data)
-    ? currentData.data.filter(item => item && ['number', 'string'].includes(typeof item.VehicleBrandId) && ['number', 'string'].includes(typeof item.VEHICLETYPEID) && typeof item.BrandName === 'string' && (vehicleTypeId != null ? String(item.VEHICLETYPEID) === String(vehicleTypeId) : item.VEHICLETYPENAME === vehicleType))
+    ? currentData.data.filter(item => item && ['number', 'string'].includes(typeof item.VehicleBrandId) && ['number', 'string'].includes(typeof item.VEHICLETYPEID) && typeof item.BrandName === 'string' && (category ? true : vehicleTypeId != null ? String(item.VEHICLETYPEID) === String(vehicleTypeId) : item.VEHICLETYPENAME === vehicleType))
+      .filter(item => !category || matchesCategory(item))
       .sort((a, b) => (Number(a.DisplayOrder) || 0) - (Number(b.DisplayOrder) || 0))
     : [];
   const select = brand => {onChange(brand); onOpenChange(false);};

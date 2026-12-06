@@ -34,7 +34,7 @@ const Page = ({title, titleStyle, navigation, children}) => {
 const AccountScreen = ({navigation}) => {
   const {colors, styles} = useThemeStyles(createStyles);
 
-  const {profile, loading, loadError} = useContext(ProfileContext);
+  const {profile, loading} = useContext(ProfileContext);
   const logout = useContext(AccountLogoutContext);
   const options = [
     ['My Profile', 'View and edit your details', 'person-outline', 'Profile'],
@@ -42,12 +42,12 @@ const AccountScreen = ({navigation}) => {
     ['Privacy Policy', 'Information about your data', 'shield-checkmark-outline', 'PrivacyPolicy'],
     ['Terms & Conditions', 'Terms for using the marketplace', 'document-text-outline', 'TermsConditions'],
   ];
-  return <Page title="Account" navigation={navigation}><ScrollView contentContainerStyle={styles.content}>
-    <TouchableOpacity accessibilityRole="button" style={styles.profileCard} onPress={() => navigation.navigate('Profile')}><Avatar name={profile.name} /><View style={styles.flex}><Text style={styles.name}>{loading ? 'Loading profile…' : profile.name || 'Your Profile'}</Text><Text style={styles.muted}>{loadError ? 'Tap to retry loading your profile' : profile.city || 'Manage your personal information'}</Text></View><Icon name="chevron-forward" size={21} color={colors.textMuted} /></TouchableOpacity>
-    <Text style={styles.sectionLabel}>ACCOUNT & SUPPORT</Text>
-    <View style={styles.card}>{options.map(([title, subtitle, icon, route], index) => <TouchableOpacity key={route} accessibilityRole="button" onPress={() => navigation.navigate(route)} style={[styles.menuRow, index !== options.length - 1 && styles.divider]}><View style={styles.menuIcon}><Icon name={icon} size={22} color="#ef4444" /></View><View style={styles.flex}><Text style={styles.menuTitle}>{title}</Text><Text style={styles.muted}>{subtitle}</Text></View><Icon name="chevron-forward" size={18} color={colors.textMuted} /></TouchableOpacity>)}</View>
-    <Button title="Register as a Vendor" onPress={() => navigation.navigate('VendorRegistration')} />
-    <TouchableOpacity accessibilityRole="button" style={styles.logout} onPress={() => Alert.alert('Log out?', 'You will return to the sign-in flow. Your saved data will remain on this device.', [{text: 'Cancel', style: 'cancel'}, {text: 'Log Out', style: 'destructive', onPress: logout}])}><Icon name="log-out-outline" size={22} color="#ef4444" /><Text style={styles.logoutText}>Log Out</Text></TouchableOpacity>
+  return <Page title="Account" navigation={navigation}><ScrollView contentContainerStyle={[styles.content, styles.accountContent]}>
+    <View style={[styles.profileCard, styles.accountProfile]}><View style={styles.accountAvatarRing}><Avatar name={profile.name} /></View><Text style={[styles.name, styles.accountName]}>{loading ? 'Loading profile…' : profile.name || 'Your Profile'}</Text></View>
+    <Text style={[styles.sectionLabel, styles.accountSectionLabel]}>ACCOUNT & SUPPORT</Text>
+    <View style={[styles.card, styles.accountMenu]}>{options.map(([title, subtitle, icon, route], index) => <TouchableOpacity key={route} accessibilityRole="button" onPress={() => navigation.navigate(route)} style={[styles.menuRow, styles.accountMenuRow, index !== options.length - 1 && styles.divider]}><View style={[styles.menuIcon, styles.accountMenuIcon]}><Icon name={icon} size={22} color="#ef4444" /></View><View style={styles.flex}><Text style={styles.menuTitle}>{title}</Text><Text style={styles.muted}>{subtitle}</Text></View><View style={styles.accountChevron}><Icon name="chevron-forward" size={16} color={colors.textMuted} /></View></TouchableOpacity>)}</View>
+    <Button title="Register as a Vendor" style={styles.accountVendorButton} onPress={() => navigation.navigate('VendorRegistration')} />
+    <TouchableOpacity accessibilityRole="button" style={[styles.logout, styles.accountLogout]} onPress={() => Alert.alert('Log out?', 'You will return to the sign-in flow. Your saved data will remain on this device.', [{text: 'Cancel', style: 'cancel'}, {text: 'Log Out', style: 'destructive', onPress: logout}])}><Icon name="log-out-outline" size={22} color="#ef4444" /><Text style={styles.logoutText}>Log Out</Text></TouchableOpacity>
   </ScrollView></Page>;
 };
 
@@ -70,6 +70,8 @@ const VENDOR_FIELDS = [
   ['name', 'Name', {placeholder: 'Full name', autoCapitalize: 'words', maxLength: 80}],
   ['email', 'Email', {placeholder: 'you@example.com', keyboardType: 'email-address', autoCapitalize: 'none', autoCorrect: false, maxLength: 254}],
   ['mobile', 'Mobile number', {placeholder: '10-digit number', keyboardType: 'phone-pad', maxLength: 10}],
+  ['businessName', 'Business name', {placeholder: 'Enter business name', autoCapitalize: 'words', maxLength: 80}],
+  ['serviceType', 'Service type', {placeholder: 'Enter service type', autoCapitalize: 'words', maxLength: 100}],
   ['address', 'Address', {placeholder: 'Street and area', multiline: true, maxLength: 250}],
   ['district', 'District', {placeholder: 'Enter district', autoCapitalize: 'words', maxLength: 80}],
   ['city', 'City', {placeholder: 'Enter city', autoCapitalize: 'words', maxLength: 80}],
@@ -94,7 +96,7 @@ const VendorRegistrationScreen = ({navigation}) => {
   const storageKey = accountId ? `vehicle-vendor-registration:${accountId}` : null;
   const [form, setForm] = useState(() => ({
     name: profile.name, email: profile.email, mobile: profile.mobile, city: profile.city,
-    address: '', district: '',
+    address: '', district: '', businessName: '', serviceType: '',
   }));
   const [registration, setRegistration] = useState(undefined);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -109,7 +111,10 @@ const VendorRegistrationScreen = ({navigation}) => {
     if (!storageKey) {return;}
     let active = true;
     AsyncStorage.getItem(storageKey).then(raw => {
-      const saved = raw ? JSON.parse(raw) : null;
+      let saved = raw ? JSON.parse(raw) : null;
+      if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+        saved = {businessName: '', serviceType: '', ...saved};
+      }
       if (raw !== null && (!saved || VENDOR_FIELDS.some(([key]) => typeof saved[key] !== 'string') || typeof saved.registeredAt !== 'string' || !Number.isFinite(Date.parse(saved.registeredAt)))) {
         throw new Error('Invalid vendor registration');
       }
@@ -404,6 +409,16 @@ const AccountNavigator = () => {
 export default AccountNavigator;
 
 const createStyles = colors => StyleSheet.create({
+  accountContent: {width: '100%', maxWidth: 620, alignSelf: 'center', gap: 14, paddingHorizontal: 20, paddingBottom: 28},
+  accountProfile: {paddingTop: 8, paddingBottom: 14, gap: 14},
+  accountAvatarRing: {padding: 6, borderWidth: 1.5, borderColor: colors.border, borderRadius: 46},
+  accountSectionLabel: {marginTop: 0, marginLeft: 4, letterSpacing: 1.4},
+  accountMenu: {borderRadius: 20, borderWidth: 1, borderColor: colors.border},
+  accountMenuRow: {minHeight: 76, paddingHorizontal: 14, paddingVertical: 14, gap: 12},
+  accountMenuIcon: {width: 44, height: 44, borderRadius: 14},
+  accountChevron: {width: 28, height: 28, borderRadius: 14, backgroundColor: colors.surfaceMuted, alignItems: 'center', justifyContent: 'center'},
+  accountVendorButton: {minHeight: 54, borderRadius: 16, backgroundColor: '#b91c1c', marginTop: 4},
+  accountLogout: {minHeight: 50, borderRadius: 16, backgroundColor: 'transparent', borderWidth: 1, borderColor: colors.border},
   vendorForm: {alignSelf: 'center', width: '100%', maxWidth: 620, paddingHorizontal: 14, paddingVertical: 10, gap: 10},
   vendorCard: {padding: 14, gap: 10, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface},
   vendorSectionHeader: {flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border},
@@ -424,7 +439,8 @@ const createStyles = colors => StyleSheet.create({
   vendorAddress: {minHeight: 54, textAlignVertical: 'top'},
   contactActions: {gap: 14}, contactButton: {flexDirection: 'row', gap: 10}, whatsappButton: {backgroundColor: '#15803d'},
   flex: {flex: 1}, container: {flex: 1, backgroundColor: colors.background}, header: {minHeight: 72, paddingHorizontal: 20, paddingVertical: 16, backgroundColor: colors.surface, flexDirection: 'row', alignItems: 'center', gap: 10}, back: {width: 44, height: 44, justifyContent: 'center', alignItems: 'center'}, heading: {fontSize: 23, fontWeight: '800', color: colors.text}, content: {padding: 18, paddingBottom: 30, gap: 18},
-  profileCard: {flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.surface, padding: 16, borderRadius: 16}, avatar: {width: 68, height: 68, borderRadius: 34, backgroundColor: colors.accentSurface, alignItems: 'center', justifyContent: 'center'}, initial: {fontSize: 28, fontWeight: '800', color: '#ef4444'}, name: {fontSize: 19, fontWeight: '700', color: colors.text}, muted: {fontSize: 12, color: colors.textMuted, marginTop: 5, lineHeight: 18}, sectionLabel: {fontSize: 11, fontWeight: '700', color: colors.textMuted, letterSpacing: 1, marginTop: 6}, card: {backgroundColor: colors.surface, borderRadius: 16, overflow: 'hidden'}, menuRow: {padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12}, divider: {borderBottomWidth: 1, borderBottomColor: colors.border}, menuIcon: {width: 40, height: 40, borderRadius: 12, backgroundColor: colors.accentSurface, alignItems: 'center', justifyContent: 'center'}, menuTitle: {fontSize: 15, fontWeight: '600', color: colors.text}, logout: {minHeight: 52, backgroundColor: colors.surface, borderRadius: 12, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center'}, logoutText: {fontSize: 15, color: '#ef4444', fontWeight: '700'},
+  accountName: {textAlign: 'center'},
+  profileCard: {flexDirection: 'column', alignItems: 'center', gap: 12, padding: 16}, avatar: {width: 68, height: 68, borderRadius: 34, backgroundColor: colors.accentSurface, alignItems: 'center', justifyContent: 'center'}, initial: {fontSize: 28, fontWeight: '800', color: '#ef4444'}, name: {fontSize: 19, fontWeight: '700', color: colors.text}, muted: {fontSize: 12, color: colors.textMuted, marginTop: 5, lineHeight: 18}, sectionLabel: {fontSize: 11, fontWeight: '700', color: colors.textMuted, letterSpacing: 1, marginTop: 6}, card: {backgroundColor: colors.surface, borderRadius: 16, overflow: 'hidden'}, menuRow: {padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12}, divider: {borderBottomWidth: 1, borderBottomColor: colors.border}, menuIcon: {width: 40, height: 40, borderRadius: 12, backgroundColor: colors.accentSurface, alignItems: 'center', justifyContent: 'center'}, menuTitle: {fontSize: 15, fontWeight: '600', color: colors.text}, logout: {minHeight: 52, backgroundColor: colors.surface, borderRadius: 12, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center'}, logoutText: {fontSize: 15, color: '#ef4444', fontWeight: '700'},
   themeRow: {minHeight: 76, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 12},
   profileSummary: {alignItems: 'center', gap: 10, paddingVertical: 12}, detail: {paddingHorizontal: 18, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border}, value: {fontSize: 15, color: colors.text, marginTop: 6}, button: {minHeight: 50, backgroundColor: '#ef4444', borderRadius: 12, alignItems: 'center', justifyContent: 'center'}, buttonText: {fontSize: 15, color: '#fff', fontWeight: '700'}, disabled: {opacity: 0.5}, note: {fontSize: 12, lineHeight: 19, color: colors.textMuted}, field: {gap: 8}, label: {fontSize: 13, fontWeight: '600', color: colors.text}, input: {minHeight: 50, borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, backgroundColor: colors.surface, color: colors.text, fontSize: 15}, error: {color: '#dc2626', fontSize: 13}, infoCard: {padding: 24, borderRadius: 16, backgroundColor: colors.surface, gap: 18}, body: {fontSize: 15, lineHeight: 25, color: colors.textMuted},
 });

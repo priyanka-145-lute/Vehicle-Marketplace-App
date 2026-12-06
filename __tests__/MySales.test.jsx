@@ -10,8 +10,9 @@ jest.mock('@react-native-async-storage/async-storage', () => ({getItem: jest.fn(
 jest.mock('@react-native-documents/picker', () => ({pick: jest.fn(), keepLocalCopy: jest.fn()}));
 
 jest.mock('../src/redux/api', () => ({
+  useGetBusinessCitiesQuery: jest.fn(() => ({})),
   useGetVehicleCategoriesQuery: jest.fn(() => ({currentData: {success: true, data: [{VehicleCategoryId: 2008, VEHICLETYPEID: 2000, VEHICLETYPENAME: 'Car', CATEGORYCODE: 'VC2005', CATEGORYNAME: 'SUV', ParentCategoryID: 0, CategoryLevel: 1}]}})),
-  useGetVehicleTypesQuery: jest.fn(() => ({currentData: {success: true, data: [{VEHICLETYPEID: 2000, VEHICLETYPECODE: 'VT2001', VEHICLETYPENAME: 'Car'}, {VEHICLETYPEID: 2003, VEHICLETYPECODE: 'VT2003', VEHICLETYPENAME: 'Bike'}, {VEHICLETYPEID: 2006, VEHICLETYPECODE: 'VT2004', VEHICLETYPENAME: 'Scooter'}]}})),
+  useGetVehicleTypesQuery: jest.fn(() => ({currentData: {success: true, data: [{VEHICLETYPEID: 2000, VEHICLETYPECODE: 'VT2001', VEHICLETYPENAME: 'Car'}, {VEHICLETYPEID: 2003, VEHICLETYPECODE: 'VT2003', VEHICLETYPENAME: 'Bike'}, {VEHICLETYPEID: 2006, VEHICLETYPENAME: 'Scooter'}]}})),
   useGetBrandsQuery: jest.fn(() => ({currentData: {success: true, data: [{VehicleBrandId: 2003, VEHICLETYPEID: 2000, VEHICLETYPENAME: 'Car', BrandName: 'Tata', DisplayOrder: '1'}, {VehicleBrandId: 2004, VEHICLETYPEID: 2003, VEHICLETYPENAME: 'Bike', BrandName: 'TVS', DisplayOrder: '4'}]}})),
   useGetCountriesQuery: jest.fn(() => ({currentData: {success: true, data: [{CountryID: 1, CountryName: 'India'}]}})),
   useGetStatesQuery: jest.fn(() => ({currentData: {success: true, data: [{StateID: 1, StateName: 'Maharashtra'}]}})),
@@ -40,27 +41,26 @@ test('creates, edits, marks sold, restores and deletes a listing', async () => {
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   await act(async () => {tree = create(<MySalesScreen />);});
   await press(tree, '+ Sell Vehicle');
-  await press(tree, 'Select Vehicle Type');
-  await press(tree, 'Vehicle Type: Car');
-  await press(tree, 'Select Vehicle Category');
-  await press(tree, 'Vehicle Category: SUV');
   await press(tree, 'Select Brand');
   await press(tree, 'Brand: Tata');
+  await press(tree, 'Select Vehicle Category');
+  await press(tree, 'Vehicle Category: SUV');
   await fill(tree, 'Listing title *', 'Tata Nexon');
   await fill(tree, 'Expected price (₹) *', '650000');
-  await fill(tree, 'Manufacturing year *', '2024');
-  await fill(tree, 'Model', 'Nexon');
+  expect(tree.root.findAllByType(TextInput).some(node => node.props.accessibilityLabel === 'Manufacturing year *')).toBe(false);
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Select Vehicle Type'})).toHaveLength(0);
+  await press(tree, 'Select Model');
+  await press(tree, 'Model: Nexon');
   await fill(tree, 'Variant', 'XZ');
-  await fill(tree, 'Registration year', '2023');
+
   await fill(tree, 'Kilometres driven', '35000');
   await fill(tree, 'Owner mobile number', '9876543210');
   await fill(tree, 'Address line 1', 'Main Road');
   await fill(tree, 'Fuel type *', 'Petrol');
   await act(async () => tree.root.findByType(Switch).props.onValueChange(true));
   for (const label of ['Select Country', 'Country: India', 'Select State', 'State: Maharashtra', 'Select City', 'City: Nagpur', 'Select Area', 'Area: Ayodhya Nagar']) {await press(tree, label);}
-  await press(tree, 'Save Listing');
-  expect(AsyncStorage.setItem).not.toHaveBeenCalled();
-  await fill(tree, 'Registration year', '2025');
+  await press(tree, 'Select Registration year');
+  await press(tree, 'Registration year: 2025');
   pick.mockResolvedValue([{uri: 'content://vehicle', name: 'vehicle.jpg', type: 'image/jpeg', hasRequestedType: true, size: 1000}]);
   keepLocalCopy.mockResolvedValue([{status: 'success', localUri: 'file:///saved-vehicle.jpg'}]);
   const platform = jest.replaceProperty(Platform, 'OS', 'android');
@@ -77,7 +77,7 @@ test('creates, edits, marks sold, restores and deletes a listing', async () => {
     photos: ['file:///saved-vehicle.jpg'],
   });
   await press(tree, 'Edit');
-  expect(tree.root.findAllByType(TextInput).find(node => node.props.accessibilityLabel === 'Model').props.value).toBe('Nexon');
+  expect(tree.root.findAllByType(Text).some(node => React.Children.toArray(node.props.children).join('').includes('Nexon'))).toBe(true);
   await press(tree, 'Remove photo 1');
   await fill(tree, 'Expected price (₹) *', '620000');
   await press(tree, 'Save Changes');
@@ -119,8 +119,6 @@ test('restores a selected brand and clears its IDs when vehicle category changes
   await act(async () => {tree = create(<MySalesScreen />);});
   await press(tree, 'Edit');
   expect(tree.root.findAllByType(Text).some(node => node.props.children === 'Tata')).toBe(true);
-  await press(tree, 'Select Vehicle Type');
-  await press(tree, 'Vehicle Type: Car');
   expect(tree.root.findAllByType(Text).some(node => node.props.children === 'Tata')).toBe(true);
   expect(tree.root.findAllByType(Text).some(node => node.props.children === 'SUV')).toBe(true);
   await press(tree, '2 Wheeler');
@@ -128,8 +126,6 @@ test('restores a selected brand and clears its IDs when vehicle category changes
   await press(tree, 'Save Changes');
   expect(JSON.parse(AsyncStorage.setItem.mock.calls.at(-1)[1])[0]).toMatchObject({category: '2 Wheeler', BrandName: '', VehicleBrandId: null, VEHICLETYPEID: null, VehicleCategoryId: null, CATEGORYNAME: '', CATEGORYCODE: '', ParentCategoryID: null, CategoryLevel: null});
   await press(tree, 'Edit');
-  await press(tree, 'Select Vehicle Type');
-  await press(tree, 'Vehicle Type: Bike');
   await press(tree, 'Select Brand');
   await press(tree, 'Brand: TVS');
   await press(tree, 'Save Changes');
@@ -137,15 +133,17 @@ test('restores a selected brand and clears its IDs when vehicle category changes
   await act(async () => tree.unmount());
 });
 
-test('changing type within the same category clears the previous brand and saves exact type fields', async () => {
-  AsyncStorage.getItem.mockResolvedValue(JSON.stringify([{id: '1', title: 'Vehicle', category: '2 Wheeler', price: 65000, year: '2024', fuel: 'Petrol', location: 'Nagpur', status: 'Active', BrandName: 'TVS', VehicleBrandId: 2004, VEHICLETYPEID: 2003, VEHICLETYPENAME: 'Bike'}]));
+test('commercial replaces Other and old listings can still be edited', async () => {
+  AsyncStorage.getItem.mockResolvedValue(JSON.stringify([{id: '1', title: 'Truck', category: 'Other', price: 65000, year: '2024', fuel: 'Diesel', location: 'Nagpur', status: 'Active'}]));
   let tree;
   await act(async () => {tree = create(<MySalesScreen />);});
   await press(tree, 'Edit');
-  await press(tree, 'Select Vehicle Type');
-  await press(tree, 'Vehicle Type: Scooter');
-  expect(tree.root.findAllByType(Text).some(node => node.props.children === 'TVS')).toBe(false);
+  expect(tree.root.findAllByType(Text).some(node => node.props.children === 'Commercial')).toBe(true);
+  expect(tree.root.findAllByType(TouchableOpacity).some(node => node.findAllByType(Text).some(text => text.props.children === 'Other'))).toBe(false);
+  await press(tree, 'Select Model');
+  await press(tree, 'Enter another model');
+  await fill(tree, 'Model', 'Custom truck');
   await press(tree, 'Save Changes');
-  expect(JSON.parse(AsyncStorage.setItem.mock.calls.at(-1)[1])[0]).toMatchObject({VEHICLETYPEID: 2006, VEHICLETYPECODE: 'VT2004', VEHICLETYPENAME: 'Scooter', BrandName: '', VehicleBrandId: null});
+  expect(JSON.parse(AsyncStorage.setItem.mock.calls.at(-1)[1])[0]).toMatchObject({category: 'Commercial', model: 'Custom truck', year: '2024'});
   await act(async () => tree.unmount());
 });

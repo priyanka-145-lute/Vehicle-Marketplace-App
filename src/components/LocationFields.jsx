@@ -1,22 +1,23 @@
 import React, {useState} from 'react';
 import {ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View} from 'react-native';
-import {useGetAreasQuery, useGetCitiesQuery, useGetCountriesQuery, useGetStatesQuery} from '../redux/api';
+import {useGetBusinessCitiesQuery, useGetAreasQuery, useGetCitiesQuery, useGetCountriesQuery, useGetStatesQuery} from '../redux/api';
 import {useThemeStyles} from '../theme/colors';
 
-const LocationFields = ({value = {}, onChange, disabled = false}) => {
+const LocationFields = ({value = {}, onChange, disabled = false, cityAreaOnly = false}) => {
   const {styles} = useThemeStyles(createStyles);
   const [open, setOpen] = useState(null);
   const location = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-  const countries = useGetCountriesQuery();
-  const states = useGetStatesQuery(location.countryId, {skip: !location.countryId});
-  const cities = useGetCitiesQuery(location.stateId, {skip: !location.stateId});
+  const countries = useGetCountriesQuery(undefined, {skip: cityAreaOnly});
+  const states = useGetStatesQuery(location.countryId, {skip: cityAreaOnly || !location.countryId});
+  const cities = useGetCitiesQuery(location.stateId, {skip: cityAreaOnly || !location.stateId});
+  const businessCities = useGetBusinessCitiesQuery(undefined, {skip: !cityAreaOnly});
   const areas = useGetAreasQuery(location.cityId, {skip: !location.cityId});
   const fields = [
     ['Country', 'country', countries, true],
     ['State', 'state', states, Boolean(location.countryId)],
-    ['City', 'city', cities, Boolean(location.stateId)],
+    ['City', 'city', cityAreaOnly ? businessCities : cities, cityAreaOnly || Boolean(location.stateId)],
     ['Area', 'area', areas, Boolean(location.cityId)],
-  ];
+  ].filter(([, key]) => !cityAreaOnly || key === 'city' || key === 'area');
   const select = (key, item) => {
     let next;
     if (key === 'country') {
@@ -24,7 +25,7 @@ const LocationFields = ({value = {}, onChange, disabled = false}) => {
     } else if (key === 'state') {
       next = {countryId: location.countryId, countryName: location.countryName, stateId: item.StateID, stateName: item.StateName};
     } else if (key === 'city') {
-      next = {countryId: location.countryId, countryName: location.countryName, stateId: location.stateId, stateName: location.stateName, cityId: item.CityID, cityName: item.CityName};
+      next = {countryId: cityAreaOnly ? item.CountryID : location.countryId, countryName: location.countryName, stateId: cityAreaOnly ? item.StateID : location.stateId, stateName: location.stateName, cityId: item.CityID, cityName: item.CityName};
     } else {
       next = {...location, areaId: item.AreaID, areaName: item.AreaName, pincode: String(item.Pincode ?? '')};
     }
@@ -54,8 +55,8 @@ const LocationFields = ({value = {}, onChange, disabled = false}) => {
         </ScrollView> : null}
       </View>;
     })}
-    {location.pincode ? <Text style={styles.text}>Pincode: {location.pincode}</Text> : null}
-    {location.countryId ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Clear location" disabled={disabled} onPress={() => {onChange({}); setOpen(null);}} style={styles.clear}><Text style={styles.retry}>Clear location</Text></TouchableOpacity> : null}
+    {!cityAreaOnly && location.pincode ? <Text style={styles.text}>Pincode: {location.pincode}</Text> : null}
+    {!cityAreaOnly && location.countryId ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Clear location" disabled={disabled} onPress={() => {onChange({}); setOpen(null);}} style={styles.clear}><Text style={styles.retry}>Clear location</Text></TouchableOpacity> : null}
   </View>;
 };
 

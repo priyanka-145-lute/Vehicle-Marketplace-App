@@ -6,7 +6,8 @@ import LocationFields from '../src/components/LocationFields';
 import {useGetAreasQuery, useGetCitiesQuery, useGetCountriesQuery, useGetStatesQuery} from '../src/redux/api';
 
 jest.mock('@react-native-async-storage/async-storage', () => ({getItem: jest.fn()}));
-jest.mock('../src/redux/api', () => ({useGetCountriesQuery: jest.fn(), useGetStatesQuery: jest.fn(), useGetCitiesQuery: jest.fn(), useGetAreasQuery: jest.fn()}));
+jest.mock('../src/redux/api', () => ({
+  useGetBusinessCitiesQuery: jest.fn(() => ({currentData: {success: true, data: [{CityID: 1, CityName: 'Nagpur', CountryID: 1, StateID: 1}]}})),useGetCountriesQuery: jest.fn(), useGetStatesQuery: jest.fn(), useGetCitiesQuery: jest.fn(), useGetAreasQuery: jest.fn()}));
 const result = data => ({currentData: {success: true, data}, refetch: jest.fn()});
 const complete = {countryId: 1, countryName: 'India', stateId: 1, stateName: 'Maharashtra', cityId: 1, cityName: 'Nagpur', areaId: 10, areaName: 'Ayodhya Nagar', pincode: '440024'};
 beforeEach(() => {

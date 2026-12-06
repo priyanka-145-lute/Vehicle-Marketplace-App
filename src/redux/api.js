@@ -132,6 +132,30 @@ export const api = createApi({
     getAreas: builder.query({
       query: cityId => ({url: 'Master/AreaName', method: 'POST', params: {cityid: cityId}}),
     }),
+    getBusinessCities: builder.query({
+      async queryFn(_arg, _api, _options, fetch) {
+        const load = async args => {
+          const result = await fetch(args);
+          if (result.error) {throw result.error;}
+          if (result.data?.success !== true || !Array.isArray(result.data.data)) {
+            throw {status: 'CUSTOM_ERROR', error: 'Could not load city options.'};
+          }
+          return result.data.data;
+        };
+        try {
+          const countries = await load('Master/Country');
+          const rows = [];
+          for (const country of countries) {
+            const states = await load({url: 'Master/State', method: 'POST', params: {CountryID: country.CountryID}});
+            for (const state of states) {
+              const cities = await load({url: 'Master/City', method: 'POST', params: {stateid: state.StateID}});
+              rows.push(...cities.map(city => ({...city, CountryID: country.CountryID, StateID: state.StateID})));
+            }
+          }
+          return {data: {success: true, data: rows}};
+        } catch (error) {return {error};}
+      },
+    }),
     refreshToken: builder.mutation({
       query: body => ({url: REFRESH_URL, method: 'POST', body, timeout: 15000}),
     }),
@@ -151,7 +175,7 @@ export const api = createApi({
 });
 
 export const {useGetVehiclesQuery, useRegisterUserMutation, useSendOtpMutation, useVerifyOtpMutation, useRefreshTokenMutation} = api;
-export const {useGetCountriesQuery, useGetStatesQuery, useGetCitiesQuery, useGetAreasQuery} = api;
+export const {useGetCountriesQuery, useGetStatesQuery, useGetCitiesQuery, useGetAreasQuery, useGetBusinessCitiesQuery} = api;
 export const {useGetBannersQuery} = api;
 export const {useGetLatestVehiclesQuery} = api;
 export const {useGetVehiclesByTypeQuery} = api;

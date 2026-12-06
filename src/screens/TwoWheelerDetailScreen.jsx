@@ -5,6 +5,7 @@ import Icon from 'react-native-vector-icons/Ionicons';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import NetworkVehicleImage from '../components/NetworkVehicleImage';
 import {useGetVehicleDetailsQuery} from '../redux/api';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const {width: screenWidth} = Dimensions.get('window');
 
@@ -46,10 +47,29 @@ const TwoWheelerDetailScreen = ({navigation, route}) => {
 
   const galleryRef = useRef(null);
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
+  const [hasChat, setHasChat] = useState(false);
   const listing = route.params?.item || {};
   const listingId = route.params?.listingId || listing.listingId || listing.ListingId;
   const {currentData, isError, refetch} = useGetVehicleDetailsQuery(listingId, {skip: !listingId});
   const vehicleType = currentData?.vehicleType || route.params?.vehicleType || listing.vehicleType || '2wheeler';
+  useEffect(() => {
+    let active = true;
+    setHasChat(false);
+    const checkChat = async () => {
+      try {
+        const raw = await AsyncStorage.getItem('vehicle-message-drafts');
+        const conversations = raw ? JSON.parse(raw) : [];
+        const exists = Array.isArray(conversations) && conversations.some(conversation =>
+          conversation?.vehicleDetails?.listingId === String(listingId) && conversation.vehicleDetails.vehicleType === vehicleType,
+        );
+        if (active) {setHasChat(exists);}
+      } catch { /* Keep the enquiry available when local chat storage cannot be read. */ }
+    };
+    checkChat();
+    const unsubscribe = navigation.addListener?.('focus', checkChat);
+    return () => {active = false; unsubscribe?.();};
+  }, [navigation, listingId, vehicleType]);
+  const enquiryLabel = hasChat ? 'Chat Again' : 'Enquire Now';
   useEffect(() => {
     setSelectedImageIndex(0);
     galleryRef.current?.scrollToOffset({offset: 0, animated: false});
@@ -70,6 +90,20 @@ const TwoWheelerDetailScreen = ({navigation, route}) => {
   const sellerPhone = item.dealer?.mobileNo || item.dealer?.alternateMobileNo;
   const phoneDigits = String(sellerPhone || '').replace(/\D/g, '');
   const whatsappPhone = phoneDigits.length === 10 ? '91' + phoneDigits : phoneDigits;
+  const openEnquiry = () => navigation.navigate('BottomTabs', {
+    screen: 'Messages',
+    params: {
+      enquiryId: String(Date.now()) + '-' + Math.random().toString(36).slice(2),
+      enquiry: {
+        listingId: String(listingId),
+        vehicleType,
+        name: item.dealer?.dealerName || 'Seller',
+        vehicle: title,
+        image: item.image || gallery[0],
+        summary: title + '\n' + [price, item.registrationYear || item.year, item.fuel].filter(Boolean).join(' • '),
+      },
+    },
+  });
   const header = (
       <View style={styles.header}>
         <TouchableOpacity style={styles.headerButton} onPress={() => navigation.goBack()}><Icon name="arrow-back" size={23} color={colors.text} /></TouchableOpacity>
@@ -130,11 +164,12 @@ const TwoWheelerDetailScreen = ({navigation, route}) => {
         <View style={styles.section}><View style={styles.statusRow}><StatusCard icon="document-text-outline" title="Listing" value={item.listingStatus || "Not provided"} color="#2563eb" /><StatusCard icon="calendar-outline" title="Year" value={String(item.year || "Not provided")} color="#9333ea" /><StatusCard icon="person-outline" title="Ownership" value={item.owner || "Not provided"} color="#16a34a" /></View></View>
         <View style={styles.section}><Text style={styles.sectionTitle}>About Seller</Text><View style={styles.sellerRow}><View style={styles.avatar}>{item.dealerImage ? <NetworkVehicleImage uri={item.dealerImage} style={styles.dealerImage} /> : <Text style={styles.avatarText}>{(item.sellerName || "Seller").charAt(0)}</Text>}</View><View style={styles.sellerCopy}><Text style={styles.sellerName}>{item.sellerName || "Seller details not provided"}</Text><Text style={styles.muted}>{[item.dealer?.address, item.dealer?.cityName, item.dealer?.stateName].filter(Boolean).join(", ")}</Text><Text style={styles.muted}>{item.dealer?.isVerified ? "Verified dealer" : ""}</Text></View></View></View>
         <View style={styles.section}><Text style={styles.sectionTitle}>Location</Text>{item.coordinates && <View style={styles.mapWrap}><NetworkVehicleImage uri={"https://staticmap.openstreetmap.de/staticmap.php?center=" + item.coordinates.join(",") + "&zoom=12&size=700x220&markers=" + item.coordinates.join(",") + ",red-pushpin"} style={styles.map} /><View style={styles.pin}><Icon name="location" size={32} color="#ef4444" /></View></View>}<View style={styles.mapFooter}><Text style={styles.mapLocation}>{location}</Text></View></View>
-        <View style={styles.enquireCard}><View><Text style={styles.enquireTitle}>Want to know more?</Text><Text style={styles.muted}>Ask the seller for more details.</Text></View><TouchableOpacity style={styles.enquireButton}><Text style={styles.enquireButtonText}>Enquire Now</Text></TouchableOpacity></View>
+        {isOther && <View style={styles.enquireCard}><View><Text style={styles.enquireTitle}>Want to know more?</Text><Text style={styles.muted}>Ask the seller for more details.</Text></View><TouchableOpacity style={styles.enquireButton}><Text style={styles.enquireButtonText}>Enquire Now</Text></TouchableOpacity></View>}
         <View style={styles.section}><View style={styles.recommendHeader}><Text style={styles.sectionTitle}>You May Also Like</Text></View><ScrollView horizontal showsHorizontalScrollIndicator={false}>{recommendations.map(vehicle => <TouchableOpacity accessibilityRole="button" accessibilityLabel={vehicle.title} key={vehicle.id} style={styles.recommendCard} onPress={() => navigation.push(detailRoute, {item: vehicle, vehicleType})}><NetworkVehicleImage uri={vehicle.image} fallbackUri={vehicle.image} style={styles.recommendImage} /><Text style={styles.recommendTitle}>{vehicle.title}</Text><Text style={styles.recommendPrice}>{"₹ " + vehicle.price.toLocaleString("en-IN")}</Text></TouchableOpacity>)}</ScrollView></View>
       </ScrollView>
 
-      <View style={styles.bottomBar}><TouchableOpacity accessibilityRole="button" disabled={!phoneDigits} accessibilityState={{disabled: !phoneDigits}} onPress={() => Linking.openURL("tel:" + phoneDigits).catch(() => Alert.alert("Could not open the phone dialer."))} style={styles.callButton}><Icon name="call-outline" size={17} color="#ef4444" /><Text style={styles.callText}>Call Seller</Text></TouchableOpacity><TouchableOpacity accessibilityRole="button" disabled={!phoneDigits} accessibilityState={{disabled: !phoneDigits}} onPress={() => Linking.openURL("https://wa.me/" + whatsappPhone).catch(() => Alert.alert("Could not open WhatsApp."))} style={styles.whatsappButton}><Icon name="logo-whatsapp" size={18} color="#16a34a" /><Text style={styles.whatsappText}>WhatsApp</Text></TouchableOpacity><TouchableOpacity style={styles.primaryButton}><Icon name="chatbubble-outline" size={17} color="#fff" /><Text style={styles.primaryText}>Enquire Now</Text></TouchableOpacity></View>
+      <View style={styles.bottomBar}><TouchableOpacity accessibilityRole="button" disabled={!phoneDigits} accessibilityState={{disabled: !phoneDigits}} onPress={() => Linking.openURL("tel:" + phoneDigits).catch(() => Alert.alert("Could not open the phone dialer."))} style={styles.callButton}><Icon name="call-outline" size={17} color="#ef4444" /><Text style={styles.callText}>Call Seller</Text></TouchableOpacity><TouchableOpacity accessibilityRole="button" disabled={!phoneDigits} accessibilityState={{disabled: !phoneDigits}} onPress={() => Linking.openURL("https://wa.me/" + whatsappPhone).catch(() => Alert.alert("Could not open WhatsApp."))} style={styles.whatsappButton}><Icon name="logo-whatsapp" size={18} color="#16a34a" /><Text style={styles.whatsappText}>WhatsApp</Text></TouchableOpacity><TouchableOpacity accessibilityRole="button" accessibilityLabel={enquiryLabel} onPress={openEnquiry} style={styles.primaryButton}><Icon name="chatbubble-outline" size={17} color="#fff" /><Text style={styles.primaryText}>{enquiryLabel}</Text></TouchableOpacity></View>
+
     </SafeAreaView>
   );
 };

@@ -12,6 +12,7 @@ jest.mock('@react-native-documents/picker', () => ({pick: jest.fn(), keepLocalCo
 jest.mock('react-redux', () => ({useSelector: jest.fn(selector => selector({auth: {session: {userId: 10}}}))}));
 
 jest.mock('../src/redux/api', () => ({
+  useGetBusinessCitiesQuery: jest.fn(() => ({currentData: {success: true, data: [{CityID: 1, CityName: 'Nagpur', CountryID: 1, StateID: 1}]}})),
   useGetUserAddressByIdMutation: jest.fn(() => [jest.fn()]),
   useUpdateAddressMutation: jest.fn(() => [jest.fn()]),
   useDeleteAddressMutation: jest.fn(() => [jest.fn()]),
@@ -50,6 +51,7 @@ test('backend profile supplies Account, My Profile and the edit form; failures c
   await act(async () => {tree = create(<AccountNavigator />);});
   const hasText = value => tree.root.findAllByType(Text).some(node => node.props.children === value);
   expect(hasText('SHUBHAM GHODPAGE')).toBe(true);
+  expect(tree.root.findAllByType(TouchableOpacity).some(node => node.findAllByType(Text).some(text => text.props.children === 'SHUBHAM GHODPAGE'))).toBe(false);
   await press(tree, 'My Profile');
   expect(hasText('8766568596')).toBe(true);
   expect(hasText('Not added')).toBe(true);
@@ -74,9 +76,13 @@ test('vendor registration validates details and reopens the saved record for the
   const field = label => tree.root.findAllByType(TextInput).find(node => node.props.accessibilityLabel === label);
   expect(field('Name').props.value).toBe('Test Vendor');
   expect(field('Event category')).toBeUndefined();
+  expect(field('Business name').props.value).toBe('');
+  expect(field('Service type').props.value).toBe('');
   await press(tree, 'Save Registration');
   expect(AsyncStorage.setItem).not.toHaveBeenCalled();
   await act(async () => field('Address').props.onChangeText('Main Road'));
+  await act(async () => field('Business name').props.onChangeText('  Test Garage  '));
+  await act(async () => field('Service type').props.onChangeText('  Vehicle detailing  '));
   await press(tree, 'Select District');
   await press(tree, 'District: Pune');
   await press(tree, 'Select City');
@@ -93,6 +99,7 @@ test('vendor registration validates details and reopens the saved record for the
   const registration = JSON.parse(raw);
   expect(registration).toMatchObject({name: 'Test Vendor', mobile: '9876543210', district: 'Nagpur', city: 'Nagpur', registeredAt: expect.any(String)});
   expect(registration).not.toHaveProperty('eventCategory');
+  expect(registration).toMatchObject({businessName: 'Test Garage', serviceType: 'Vehicle detailing'});
   AsyncStorage.getItem.mockImplementation(async requestedKey => requestedKey === key ? JSON.stringify({...registration, eventCategory: 'Photography, Hall'}) : null);
   expect(tree.root.findAllByType(Text).some(node => node.props.children === 'Business Setup')).toBe(true);
   await press(tree, 'Go back');
@@ -105,6 +112,8 @@ test('vendor registration validates details and reopens the saved record for the
     expect(hasText(label)).toBe(true);
   }
   expect(field('Address').props.value).toBe('Main Road');
+  expect(field('Business name').props.value).toBe('Test Garage');
+  expect(field('Service type').props.value).toBe('Vehicle detailing');
   expect(field('Address').props.editable).toBe(true);
   await act(async () => field('Address').props.onChangeText('New Road'));
   await press(tree, 'Save Changes');
@@ -130,16 +139,24 @@ test('vendor registration validates details and reopens the saved record for the
   await press(tree, 'Add Business Details');
   expect(field('Business name').props.value).toBe('Old Garage');
   expect(field('Address').props.value).toBe('');
+  expect(field('City')).toBeUndefined();
+  expect(field('Area')).toBeUndefined();
   await act(async () => field('Business name').props.onChangeText('Test Garage'));
   await act(async () => field('Address').props.onChangeText('  Workshop Road, Nagpur  '));
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Select Country'})).toHaveLength(0);
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Select State'})).toHaveLength(0);
+  for (const label of ['Select City', 'City: Nagpur', 'Select Area', 'Area: Ayodhya Nagar']) {await press(tree, label);}
   await press(tree, 'Save Business Details');
   expect(AsyncStorage.setItem).toHaveBeenCalledWith('vehicle-vendor-setup:10:VendorBusinessDetails', expect.stringContaining('Test Garage'));
   const savedBusiness = AsyncStorage.setItem.mock.calls.find(([savedKey]) => savedKey === businessKey)[1];
   expect(JSON.parse(savedBusiness).address).toBe('Workshop Road, Nagpur');
+  expect(JSON.parse(savedBusiness)).toMatchObject({city: 'Nagpur', area: 'Ayodhya Nagar', locationDetails: {cityId: 1, areaId: 10}});
   expect(hasText('Business Setup')).toBe(true);
   AsyncStorage.getItem.mockResolvedValue(savedBusiness);
   await press(tree, 'Add Business Details');
   expect(field('Address').props.value).toBe('Workshop Road, Nagpur');
+  expect(hasText('Nagpur')).toBe(true);
+  expect(hasText('Ayodhya Nagar')).toBe(true);
   await act(async () => tree.unmount());
 });
 

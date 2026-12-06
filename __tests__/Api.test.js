@@ -257,3 +257,29 @@ test('brand GET uses session authorization without adding request parameters or 
   expect(sent.headers.get('Authorization')).toBe('Bearer current-brand-session-token');
   request.unsubscribe();
 });
+
+
+test('business city choices combine states without requiring country or state fields', async () => {
+  const payloads = [
+    [{CountryID: 1}], [{StateID: 1}, {StateID: 2}],
+    [{CityID: 10, CityName: 'Nagpur'}], [{CityID: 20, CityName: 'Other City'}],
+  ];
+  global.fetch = jest.fn(async () => new global.Response(JSON.stringify({success: true, data: payloads.shift()}), {status: 200, headers: {'Content-Type': 'application/json'}}));
+  const request = store.dispatch(api.endpoints.getBusinessCities.initiate());
+  await expect(request.unwrap()).resolves.toEqual({success: true, data: [
+    {CityID: 10, CityName: 'Nagpur', CountryID: 1, StateID: 1},
+    {CityID: 20, CityName: 'Other City', CountryID: 1, StateID: 2},
+  ]});
+  expect(global.fetch.mock.calls.map(([sent]) => sent.url)).toEqual([
+    `${BASE_URL}Master/Country`, `${BASE_URL}Master/State?CountryID=1`,
+    `${BASE_URL}Master/City?stateid=1`, `${BASE_URL}Master/City?stateid=2`,
+  ]);
+  request.unsubscribe();
+});
+
+test('business city lookup reports a failed master response for retry', async () => {
+  global.fetch = jest.fn(async () => new global.Response(JSON.stringify({success: false}), {status: 200, headers: {'Content-Type': 'application/json'}}));
+  const request = store.dispatch(api.endpoints.getBusinessCities.initiate());
+  await expect(request.unwrap()).rejects.toMatchObject({status: 'CUSTOM_ERROR'});
+  request.unsubscribe();
+});
