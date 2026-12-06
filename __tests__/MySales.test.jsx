@@ -43,12 +43,13 @@ test('creates, edits, marks sold, restores and deletes a listing', async () => {
   await press(tree, '+ Sell Vehicle');
   await press(tree, 'Select Brand');
   await press(tree, 'Brand: Tata');
-  await press(tree, 'Select Vehicle Category');
-  await press(tree, 'Vehicle Category: SUV');
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Select Vehicle Category'})).toHaveLength(0);
+  await press(tree, 'Select Owner');
+  await press(tree, 'Owner: Second owner');
   await fill(tree, 'Listing title *', 'Tata Nexon');
   await fill(tree, 'Expected price (₹) *', '650000');
   expect(tree.root.findAllByType(TextInput).some(node => node.props.accessibilityLabel === 'Manufacturing year *')).toBe(false);
-  expect(tree.root.findAllByProps({accessibilityLabel: 'Select Vehicle Type'})).toHaveLength(0);
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Select Vehicle Type'}).length).toBeGreaterThan(0);
   await press(tree, 'Select Model');
   await press(tree, 'Model: Nexon');
   await fill(tree, 'Variant', 'XZ');
@@ -72,7 +73,7 @@ test('creates, edits, marks sold, restores and deletes a listing', async () => {
   }
   await press(tree, 'Save Listing');
   expect(tree.root.findByType(FlatList).props.data[0]).toMatchObject({
-    title: 'Tata Nexon', model: 'Nexon', variant: 'XZ', registrationYear: '2025', kilometres: '35000',
+    title: 'Tata Nexon', model: 'Nexon', variant: 'XZ', registrationYear: '2025', ownership: 'Second owner', kilometres: '35000',
     ownerMobile: '9876543210', addressLine1: 'Main Road', pincode: '440024', negotiable: true,
     photos: ['file:///saved-vehicle.jpg'],
   });
@@ -87,7 +88,7 @@ test('creates, edits, marks sold, restores and deletes a listing', async () => {
   await press(tree, 'Active (0)');
   expect(tree.root.findByType(FlatList).props.data).toHaveLength(0);
   const saved = AsyncStorage.setItem.mock.calls.at(-1)[1];
-  expect(JSON.parse(saved)[0]).toMatchObject({price: 620000, status: 'Sold', BrandName: 'Tata', VehicleBrandId: 2003, VEHICLETYPEID: 2000, VEHICLETYPENAME: 'Car', VehicleCategoryId: 2008, CATEGORYCODE: 'VC2005', CATEGORYNAME: 'SUV', ParentCategoryID: 0, CategoryLevel: 1, location: 'Ayodhya Nagar, Nagpur, Maharashtra', locationDetails: {countryId: 1, stateId: 1, cityId: 1, areaId: 10, pincode: '440024'}});
+  expect(JSON.parse(saved)[0]).toMatchObject({price: 620000, status: 'Sold', BrandName: 'Tata', VehicleBrandId: 2003, VEHICLETYPEID: 2000, VEHICLETYPENAME: 'Car', VehicleCategoryId: null, CATEGORYCODE: '', CATEGORYNAME: '', ParentCategoryID: null, CategoryLevel: null, location: 'Ayodhya Nagar, Nagpur, Maharashtra', locationDetails: {countryId: 1, stateId: 1, cityId: 1, areaId: 10, pincode: '440024'}});
   await act(async () => tree.unmount());
   AsyncStorage.getItem.mockResolvedValue(saved);
   await act(async () => {tree = create(<MySalesScreen />);});
@@ -120,8 +121,9 @@ test('restores a selected brand and clears its IDs when vehicle category changes
   await press(tree, 'Edit');
   expect(tree.root.findAllByType(Text).some(node => node.props.children === 'Tata')).toBe(true);
   expect(tree.root.findAllByType(Text).some(node => node.props.children === 'Tata')).toBe(true);
-  expect(tree.root.findAllByType(Text).some(node => node.props.children === 'SUV')).toBe(true);
-  await press(tree, '2 Wheeler');
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Select Vehicle Category'})).toHaveLength(0);
+  await press(tree, 'Select Vehicle Type');
+  await press(tree, 'Vehicle Type: 2 Wheeler');
   expect(tree.root.findAllByType(Text).some(node => node.props.children === 'Tata')).toBe(false);
   await press(tree, 'Save Changes');
   expect(JSON.parse(AsyncStorage.setItem.mock.calls.at(-1)[1])[0]).toMatchObject({category: '2 Wheeler', BrandName: '', VehicleBrandId: null, VEHICLETYPEID: null, VehicleCategoryId: null, CATEGORYNAME: '', CATEGORYCODE: '', ParentCategoryID: null, CategoryLevel: null});

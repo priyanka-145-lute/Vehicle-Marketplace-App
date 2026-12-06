@@ -8,7 +8,6 @@ import NetworkVehicleImage from '../components/NetworkVehicleImage';
 import LocationFields from '../components/LocationFields';
 import BrandDropdown from '../components/BrandDropdown';
 import {CARS, TWO_WHEELERS, OTHER_VEHICLES} from '../data/vehicleCatalog';
-import VehicleCategoryDropdown from '../components/VehicleCategoryDropdown';
 
 const STORAGE_KEY = 'vehicle-my-sales';
 const EMPTY = {
@@ -38,7 +37,6 @@ const MySalesScreen = () => {
   const [brandOpen, setBrandOpen] = useState(false);
   const [dropdown, setDropdown] = useState(null);
   const [manualModel, setManualModel] = useState(false);
-  const [categoryOpen, setCategoryOpen] = useState(false);
   const [error, setError] = useState('');
   const [pickingPhotos, setPickingPhotos] = useState(false);
 
@@ -68,7 +66,7 @@ const MySalesScreen = () => {
     } finally {busy.current = false; setSaving(false);}
   };
   const openForm = item => {
-    setCategoryOpen(false);
+
     setBrandOpen(false);
     setDropdown(null);
     setManualModel(false);
@@ -137,11 +135,11 @@ const MySalesScreen = () => {
   const registrationYears = Array.from({length: new Date().getFullYear() - 1900 + 2}, (_, index) => String(new Date().getFullYear() + 1 - index));
   const selectField = (key, label, options) => <View style={styles.field}>
     <Text style={styles.label}>{label}</Text>
-    <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Select ${label}`} accessibilityState={{expanded: dropdown === key}} disabled={saving} style={[styles.input, styles.selectInput]} onPress={() => {setDropdown(dropdown === key ? null : key); setBrandOpen(false); setCategoryOpen(false);}}><Text style={styles.label}>{form[key] || `Select ${label.toLowerCase()}`}</Text><Icon name="chevron-down" size={16} color={colors.textMuted} /></TouchableOpacity>
-    {key !== 'model' && renderOptions(key, label, options)}
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Select ${label}`} accessibilityState={{expanded: dropdown === key}} disabled={saving} style={[styles.input, styles.selectInput]} onPress={() => {setDropdown(dropdown === key ? null : key); setBrandOpen(false); }}><Text numberOfLines={1} style={[styles.label, styles.selectValue]}>{form[key] || (key === 'registrationYear' ? 'Select year' : `Select ${label.toLowerCase()}`)}</Text><Icon name="chevron-down" size={16} color={colors.textMuted} /></TouchableOpacity>
+    {!['model', 'registrationYear', 'ownership'].includes(key) && renderOptions(key, label, options)}
   </View>;
-  const renderOptions = (key, label, options) => dropdown === key && <ScrollView nestedScrollEnabled style={[styles.dropdownOptions, key === 'model' && styles.modelOptions]} keyboardShouldPersistTaps="handled">
-      {['', ...options].map(value => <TouchableOpacity key={value} accessibilityRole="button" accessibilityLabel={`${label}: ${value || 'Clear'}`} style={key === 'model' ? styles.modelOption : styles.input} onPress={() => {setForm(current => ({...current, [key]: value})); setDropdown(null); if (key === 'model') {setManualModel(false);}}}><Text style={key === 'model' ? styles.modelOptionText : styles.label}>{value || `Select ${label.toLowerCase()}`}</Text></TouchableOpacity>)}
+  const renderOptions = (key, label, options) => dropdown === key && <ScrollView nestedScrollEnabled style={[styles.dropdownOptions, styles.modelOptions]} keyboardShouldPersistTaps="handled">
+      {(key === 'category' ? options : ['', ...options]).map(value => <TouchableOpacity key={value} accessibilityRole="button" accessibilityLabel={`${label}: ${value || 'Clear'}`} accessibilityState={{selected: form[key] === value}} style={styles.modelOption} onPress={() => {setForm(current => key === 'category' && current.category !== value ? {...current, category: value, model: '', variant: '', BrandName: '', VehicleBrandId: null, VEHICLETYPEID: null, VEHICLETYPENAME: '', VEHICLETYPECODE: '', VehicleCategoryId: null, CATEGORYNAME: '', CATEGORYCODE: '', ParentCategoryID: null, CategoryLevel: null} : {...current, [key]: value}); setDropdown(null); if (key === 'category') {setManualModel(false);} if (key === 'model') {setManualModel(false);}}}><Text style={styles.modelOptionText}>{value || `Select ${label.toLowerCase()}`}</Text></TouchableOpacity>)}
       {key === 'model' && <TouchableOpacity accessibilityRole="button" accessibilityLabel="Enter another model" style={key === 'model' ? styles.modelOption : styles.input} onPress={() => {setManualModel(true); setDropdown(null);}}><Text style={key === 'model' ? styles.modelOptionText : styles.label}>Enter another model</Text></TouchableOpacity>}
     </ScrollView>;
 
@@ -183,22 +181,25 @@ const MySalesScreen = () => {
           <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
             <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
               {section('Vehicle Identity', 'car-outline', <>
-                <Text style={styles.label}>Vehicle category</Text><View style={styles.row}>{['2 Wheeler', '4 Wheeler', 'Commercial'].map(category => <TouchableOpacity key={category} disabled={saving} accessibilityRole="button" accessibilityState={{selected: form.category === category}} style={[styles.chip, form.category === category && styles.selected]} onPress={() => {setBrandOpen(false); setDropdown(null); setCategoryOpen(false); setManualModel(false); setForm(current => current.category === category ? current : {...current, category, model: '', variant: '', BrandName: '', VehicleBrandId: null, VEHICLETYPEID: null, VEHICLETYPENAME: '', VEHICLETYPECODE: '', VehicleCategoryId: null, CATEGORYNAME: '', CATEGORYCODE: '', ParentCategoryID: null, CategoryLevel: null});}}><Text style={[styles.chipText, form.category === category && styles.selectedText]}>{category}</Text></TouchableOpacity>)}</View>
-                <Text style={styles.label}>Brand</Text>{visible && <BrandDropdown category={form.category} value={form} disabled={saving} open={brandOpen} onOpenChange={open => {setBrandOpen(open); setDropdown(null); setCategoryOpen(false);}} onChange={brand => setForm(current => ({...current, BrandName: brand?.BrandName || '', VehicleBrandId: brand?.VehicleBrandId ?? null, VEHICLETYPEID: brand?.VEHICLETYPEID ?? null, VEHICLETYPENAME: brand?.VEHICLETYPENAME || '', VEHICLETYPECODE: '', VehicleCategoryId: null, CATEGORYNAME: '', CATEGORYCODE: '', ParentCategoryID: null, CategoryLevel: null, model: '', variant: ''}))} />}
-                <Text style={styles.label}>Vehicle Category</Text>{visible && <VehicleCategoryDropdown vehicleTypeId={form.VEHICLETYPEID} value={form} disabled={saving} open={categoryOpen} onOpenChange={open => {setCategoryOpen(open); setDropdown(null); setBrandOpen(false);}} onChange={item => setForm(current => ({...current, VehicleCategoryId: item?.VehicleCategoryId ?? null, CATEGORYNAME: item?.CATEGORYNAME || '', CATEGORYCODE: item?.CATEGORYCODE || '', ParentCategoryID: item?.ParentCategoryID ?? null, CategoryLevel: item?.CategoryLevel ?? null}))} />}
+                {selectField('category', 'Vehicle Type', ['2 Wheeler', '4 Wheeler', 'Commercial'])}
+                <Text style={styles.label}>Brand</Text>{visible && <BrandDropdown category={form.category} value={form} disabled={saving} open={brandOpen} onOpenChange={open => {setBrandOpen(open); setDropdown(null); }} onChange={brand => setForm(current => ({...current, BrandName: brand?.BrandName || '', VehicleBrandId: brand?.VehicleBrandId ?? null, VEHICLETYPEID: brand?.VEHICLETYPEID ?? null, VEHICLETYPENAME: brand?.VEHICLETYPENAME || '', VEHICLETYPECODE: '', VehicleCategoryId: null, CATEGORYNAME: '', CATEGORYCODE: '', ParentCategoryID: null, CategoryLevel: null, model: '', variant: ''}))} />}
                 <View style={[styles.fieldPair, styles.modelPair]}>
                   <View style={styles.pairedField}>{selectField('model', 'Model', modelOptions)}{manualModel && field('model', 'Model', {placeholder: 'Enter model', maxLength: 80})}</View>
                   {field('variant', 'Variant', {placeholder: 'e.g. VXi', maxLength: 80}, true)}
                 </View>
                 {renderOptions('model', 'Model', modelOptions)}
-                {selectField('registrationYear', 'Registration year', registrationYears)}
+                <View style={styles.fieldPair}>
+                  <View style={styles.pairedField}>{selectField('registrationYear', 'Registration year', registrationYears)}</View>
+                  <View style={styles.pairedField}>{selectField('ownership', 'Owner', ['First owner', 'Second owner', 'Third owner', 'Fourth owner or more'])}</View>
+                </View>
+                {renderOptions('registrationYear', 'Registration year', registrationYears)}
+                {renderOptions('ownership', 'Owner', ['First owner', 'Second owner', 'Third owner', 'Fourth owner or more'])}
                 {field('registrationNumber', 'Registration number', {placeholder: 'e.g. MH31AB1234', autoCapitalize: 'characters', maxLength: 20})}
               </>)}
 
               {section('Specifications', 'speedometer-outline', <>
                 {field('fuel', 'Fuel type *', {placeholder: 'e.g. Petrol, Diesel, Electric', maxLength: 30})}
                 {field('transmission', 'Transmission', {placeholder: 'e.g. Manual or Automatic', maxLength: 30})}
-                {field('ownership', 'Ownership', {placeholder: 'e.g. First owner', maxLength: 30})}
                 {field('kilometres', 'Kilometres driven', {placeholder: 'e.g. 35000', keyboardType: 'number-pad', maxLength: 9})}
                 <View style={styles.fieldPair}>
                   {field('engineCapacity', 'Engine capacity (CC)', {placeholder: 'e.g. 1197', keyboardType: 'number-pad', maxLength: 6}, true)}
@@ -273,6 +274,7 @@ const createStyles = colors => StyleSheet.create({
   sectionIcon: {width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.accentSurface},
   sectionTitle: {flex: 1, fontSize: 18, fontWeight: '800', color: colors.text},
   fieldPair: {flexDirection: 'row', flexWrap: 'wrap', gap: 12},
+  selectValue: {flex: 1, marginRight: 6},
   pairedField: {flexGrow: 1, flexBasis: 122, justifyContent: 'space-between'},
   switchRow: {minHeight: 50, paddingHorizontal: 12, borderRadius: 12, backgroundColor: colors.surfaceMuted, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8},
   photoPicker: {alignItems: 'center', gap: 7, padding: 18, borderWidth: 1, borderStyle: 'dashed', borderColor: '#e11d48', borderRadius: 14, backgroundColor: colors.accentSurface},

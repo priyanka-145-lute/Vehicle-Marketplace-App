@@ -25,7 +25,6 @@
   "23": "{useGetCountriesQuery, useGetStatesQuery, useGetCitiesQuery, useGetAreasQuery, useGetBusinessCitiesQuery}",
   "24": "@react-native-community/cli@20.1.0",
   "25": "Brand.test.jsx",
-  "26": "OtherVehicleFilterDrawer.jsx",
   "27": "ehicleData.jsx",
   "28": "app/build.gradle",
   "29": "android/build.gradle",

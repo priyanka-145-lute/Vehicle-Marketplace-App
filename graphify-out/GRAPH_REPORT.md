@@ -1,17 +1,17 @@
-# Graph Report - Vehicle-Marketplace-App  (2026-12-02)
+# Graph Report - Vehicle-Marketplace-App  (2026-12-06)
 
 ## Corpus Check
-- 107 files · ~48,656 words
+- 107 files · ~48,631 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 42 file(s) not represented in the graph (top: .ttf 19, .xml 6, (none) 5)
 
 ## Summary
-- 514 nodes · 1444 edges · 41 communities (18 shown, 23 thin omitted)
+- 514 nodes · 1441 edges · 40 communities (17 shown, 23 thin omitted)
 - Extraction: 95% EXTRACTED · 5% INFERRED · 0% AMBIGUOUS · INFERRED: 75 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `7fc27ae9`
+- Built from commit: `56edfaa5`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -41,7 +41,6 @@
 - {useGetCountriesQuery, useGetStatesQuery, useGetCitiesQuery, useGetAreasQuery, useGetBusinessCitiesQuery}
 - @react-native-community/cli@20.1.0
 - Brand.test.jsx
-- OtherVehicleFilterDrawer.jsx
 - ehicleData.jsx
 - @react-native/typescript-config@0.84.1
 - {useGetVehiclesQuery, useRegisterUserMutation, useSendOtpMutation, useVerifyOtpMutation, useRefreshTokenMutation}
@@ -74,7 +73,7 @@
 ## Import Cycles
 - None detected.
 
-## Communities (41 total, 23 thin omitted)
+## Communities (40 total, 23 thin omitted)
 
 ### Community 0 - "VendorSetup.jsx"
 Cohesion: 0.09
@@ -141,12 +140,8 @@ Cohesion: 0.40
 Nodes (3): config, @react-native/metro-config@0.84.1, @react-native/metro-config
 
 ### Community 25 - "Brand.test.jsx"
-Cohesion: 0.13
-Nodes (27): BrandDropdown(), createStyles(), Chip(), createStyles(), Dropdown(), FOUR_WHEELER_FILTER_DEFAULTS, FourWheelerFilterDrawer(), PriceSlider() (+19 more)
-
-### Community 26 - "OtherVehicleFilterDrawer.jsx"
-Cohesion: 0.29
-Nodes (12): Chip(), createStyles(), Dropdown(), OTHER_FILTER_DEFAULTS, OtherVehicleFilterDrawer(), PriceSlider(), createStyles(), VehicleTypeDropdown() (+4 more)
+Cohesion: 0.09
+Nodes (39): BrandDropdown(), createStyles(), Chip(), createStyles(), Dropdown(), FOUR_WHEELER_FILTER_DEFAULTS, FourWheelerFilterDrawer(), PriceSlider() (+31 more)
 
 ## Knowledge Gaps
 - **8 isolated node(s):** `UIKit`, `React`, `React_RCTAppDelegate`, `ReactAppDependencyProvider`, `@react-native/typescript-config` (+3 more)
@@ -156,17 +151,17 @@ Nodes (12): Chip(), createStyles(), Dropdown(), OTHER_FILTER_DEFAULTS, OtherVehi
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `react` connect `colors.js` to `VendorSetup.jsx`, `react`, `AccountScreens.jsx`, `dependencies`, `OtpScreen.jsx`, `AppNavigator.jsx`, `VehicleScreen.jsx`, `BannerSlider.jsx`, `package.json`, `Brand.test.jsx`, `OtherVehicleFilterDrawer.jsx`?**
-  _High betweenness centrality (0.134) - this node is a cross-community bridge._
+- **Why does `react` connect `colors.js` to `VendorSetup.jsx`, `react`, `AccountScreens.jsx`, `dependencies`, `OtpScreen.jsx`, `AppNavigator.jsx`, `VehicleScreen.jsx`, `BannerSlider.jsx`, `package.json`, `Brand.test.jsx`?**
+  _High betweenness centrality (0.135) - this node is a cross-community bridge._
 - **What connects `UIKit`, `React`, `React_RCTAppDelegate` to the rest of the system?**
   _8 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `VendorSetup.jsx` be split into smaller, more focused modules?**
   _Cohesion score 0.08902439024390243 - nodes in this community are weakly interconnected._
-- **Why does `react-native` connect `react` to `VendorSetup.jsx`, `colors.js`, `AccountScreens.jsx`, `dependencies`, `OtpScreen.jsx`, `AppNavigator.jsx`, `VehicleScreen.jsx`, `BannerSlider.jsx`, `package.json`, `Brand.test.jsx`, `OtherVehicleFilterDrawer.jsx`?**
+- **Why does `react-native` connect `react` to `VendorSetup.jsx`, `colors.js`, `AccountScreens.jsx`, `dependencies`, `OtpScreen.jsx`, `AppNavigator.jsx`, `VehicleScreen.jsx`, `BannerSlider.jsx`, `package.json`, `Brand.test.jsx`?**
   _High betweenness centrality (0.132) - this node is a cross-community bridge._
 - **Should `react` be split into smaller, more focused modules?**
   _Cohesion score 0.11466165413533834 - nodes in this community are weakly interconnected._
-- **Why does `useThemeStyles()` connect `AccountScreens.jsx` to `VendorSetup.jsx`, `react`, `colors.js`, `OtpScreen.jsx`, `AppNavigator.jsx`, `VehicleScreen.jsx`, `Brand.test.jsx`, `OtherVehicleFilterDrawer.jsx`?**
-  _High betweenness centrality (0.122) - this node is a cross-community bridge._
+- **Why does `useThemeStyles()` connect `AccountScreens.jsx` to `VendorSetup.jsx`, `react`, `colors.js`, `OtpScreen.jsx`, `AppNavigator.jsx`, `VehicleScreen.jsx`, `Brand.test.jsx`?**
+  _High betweenness centrality (0.123) - this node is a cross-community bridge._
 - **Should `colors.js` be split into smaller, more focused modules?**
   _Cohesion score 0.08305084745762711 - nodes in this community are weakly interconnected._
