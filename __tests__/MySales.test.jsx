@@ -36,6 +36,57 @@ beforeEach(() => {
   AsyncStorage.setItem.mockResolvedValue(undefined);
 });
 
+test('vendor and insurance save and restore; Green Tax enables at 15 years and clears when a newer year is selected', async () => {
+  AsyncStorage.getItem.mockResolvedValue(JSON.stringify([{id: 'age-test', title: 'Vehicle', category: '4 Wheeler', price: 650000, fuel: 'Petrol', location: 'Nagpur', status: 'Active'}]));
+  let tree;
+  await act(async () => {tree = create(<MySalesScreen />);});
+  await press(tree, 'Edit');
+  const greenTax = () => tree.root.findAllByType(TouchableOpacity).find(node => node.props.accessibilityLabel === 'Select Green Tax');
+  expect(greenTax().props.disabled).toBe(true);
+  await press(tree, 'Select Vendor');
+  for (const name of ['Priyanka', 'Shubham', 'Ashis']) {
+    expect(tree.root.findAllByProps({accessibilityLabel: `Vendor: ${name}`}).length).toBeGreaterThan(0);
+  }
+  await press(tree, 'Vendor: Priyanka');
+  await press(tree, 'Select Insurance');
+  await press(tree, 'Insurance: Yes');
+  const year = new Date().getFullYear();
+  await press(tree, 'Select Registration year');
+  await press(tree, `Registration year: ${year - 14}`);
+  expect(greenTax().props.disabled).toBe(true);
+  await press(tree, 'Select Registration year');
+  await press(tree, `Registration year: ${year - 15}`);
+  expect(greenTax().props.disabled).toBe(false);
+  await press(tree, 'Select Green Tax');
+  await press(tree, 'Green Tax: Yes');
+  await press(tree, 'Save Changes');
+  expect(JSON.parse(AsyncStorage.setItem.mock.calls.at(-1)[1])[0]).toMatchObject({vendorName: 'Priyanka', insurance: 'Yes', greenTax: 'Yes'});
+  await press(tree, 'Edit');
+  expect(greenTax().findAllByType(Text).some(node => node.props.children === 'Yes')).toBe(true);
+  await press(tree, 'Select Insurance');
+  await press(tree, 'Insurance: No');
+  await press(tree, 'Select Registration year');
+  await press(tree, `Registration year: ${year - 14}`);
+  expect(greenTax().props.disabled).toBe(true);
+  await press(tree, 'Save Changes');
+  expect(JSON.parse(AsyncStorage.setItem.mock.calls.at(-1)[1])[0]).toMatchObject({vendorName: 'Priyanka', insurance: 'No', greenTax: ''});
+  await act(async () => tree.unmount());
+});
+
+test('dropdown popups preserve registration number and close without changing the form', async () => {
+  let tree;
+  await act(async () => {tree = create(<MySalesScreen />);});
+  await press(tree, '+ Sell Vehicle');
+  await fill(tree, 'Registration number', 'MH31AB1234');
+  for (const label of ['Vehicle Type', 'Model', 'Registration year', 'Owner', 'Insurance']) {
+    await press(tree, `Select ${label}`);
+    expect(tree.root.findAllByType(TextInput).find(node => node.props.accessibilityLabel === 'Registration number').props.value).toBe('MH31AB1234');
+    await press(tree, 'Close options');
+    expect(tree.root.findAllByProps({accessibilityLabel: 'Close options'})).toHaveLength(0);
+  }
+  await act(async () => tree.unmount());
+});
+
 test('creates, edits, marks sold, restores and deletes a listing', async () => {
   let tree;
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});

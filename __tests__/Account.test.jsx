@@ -138,11 +138,16 @@ test('vendor registration validates details and reopens the saved record for the
   AsyncStorage.getItem.mockImplementation(async requestedKey => requestedKey === businessKey ? JSON.stringify({name: 'Old Garage', shortDescription: '', longDescription: '', image: ''}) : null);
   await press(tree, 'Add Business Details');
   expect(field('Business name').props.value).toBe('Old Garage');
+  expect(field('Map link').props.value).toBe('');
   expect(field('Address').props.value).toBe('');
   expect(field('City')).toBeUndefined();
   expect(field('Area')).toBeUndefined();
   await act(async () => field('Business name').props.onChangeText('Test Garage'));
   await act(async () => field('Address').props.onChangeText('  Workshop Road, Nagpur  '));
+  await act(async () => field('Map link').props.onChangeText('invalid-link'));
+  await press(tree, 'Save Business Details');
+  expect(hasText('Enter a valid map link starting with https:// or http://.')).toBe(true);
+  await act(async () => field('Map link').props.onChangeText('  https://maps.app.goo.gl/TestGarage  '));
   expect(tree.root.findAllByProps({accessibilityLabel: 'Select Country'})).toHaveLength(0);
   expect(tree.root.findAllByProps({accessibilityLabel: 'Select State'})).toHaveLength(0);
   for (const label of ['Select City', 'City: Nagpur', 'Select Area', 'Area: Ayodhya Nagar']) {await press(tree, label);}
@@ -150,11 +155,13 @@ test('vendor registration validates details and reopens the saved record for the
   expect(AsyncStorage.setItem).toHaveBeenCalledWith('vehicle-vendor-setup:10:VendorBusinessDetails', expect.stringContaining('Test Garage'));
   const savedBusiness = AsyncStorage.setItem.mock.calls.find(([savedKey]) => savedKey === businessKey)[1];
   expect(JSON.parse(savedBusiness).address).toBe('Workshop Road, Nagpur');
+  expect(JSON.parse(savedBusiness).mapLink).toBe('https://maps.app.goo.gl/TestGarage');
   expect(JSON.parse(savedBusiness)).toMatchObject({city: 'Nagpur', area: 'Ayodhya Nagar', locationDetails: {cityId: 1, areaId: 10}});
   expect(hasText('Business Setup')).toBe(true);
   AsyncStorage.getItem.mockResolvedValue(savedBusiness);
   await press(tree, 'Add Business Details');
   expect(field('Address').props.value).toBe('Workshop Road, Nagpur');
+  expect(field('Map link').props.value).toBe('https://maps.app.goo.gl/TestGarage');
   expect(hasText('Nagpur')).toBe(true);
   expect(hasText('Ayodhya Nagar')).toBe(true);
   await act(async () => tree.unmount());

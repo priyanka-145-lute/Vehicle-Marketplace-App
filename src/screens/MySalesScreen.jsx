@@ -11,12 +11,15 @@ import {CARS, TWO_WHEELERS, OTHER_VEHICLES} from '../data/vehicleCatalog';
 
 const STORAGE_KEY = 'vehicle-my-sales';
 const EMPTY = {
+  vendorName: '', insurance: '', greenTax: '',
   category: '4 Wheeler', model: '', variant: '', year: '', registrationYear: '', registrationNumber: '',
   fuel: '', transmission: '', ownership: '', kilometres: '', engineCapacity: '', seatingCapacity: '',
   image: '', photos: [], title: '', price: '', negotiable: false, description: '',
   ownerName: '', ownerMobile: '', location: '', addressLine1: '', addressLine2: '', pincode: '',
 };
 const YEAR = /^\d{4}$/;
+const VENDORS = ['Priyanka', 'Shubham', 'Ashis'];
+const isGreenTaxEligible = year => YEAR.test(year) && Number(year) >= 1900 && new Date().getFullYear() - Number(year) >= 15;
 const PHOTO_URL = /^https?:\/\/\S+$/i;
 const MAX_PHOTOS = 10;
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
@@ -71,7 +74,8 @@ const MySalesScreen = () => {
     setDropdown(null);
     setManualModel(false);
     setEditingId(item?.id || null);
-    setForm(item ? {...EMPTY, pincode: item.locationDetails?.pincode || '', ...item, category: item.category === 'Other' ? 'Commercial' : item.category, price: String(item.price)} : {...EMPTY});
+    const next = item ? {...EMPTY, pincode: item.locationDetails?.pincode || '', ...item, category: item.category === 'Other' ? 'Commercial' : item.category, price: String(item.price)} : {...EMPTY};
+    setForm({...next, greenTax: isGreenTaxEligible(next.registrationYear) ? next.greenTax : ''});
     setError('');
     setVisible(true);
   };
@@ -123,7 +127,7 @@ const MySalesScreen = () => {
     if (form.ownerMobile && (!/^\+?[\d ()-]+$/.test(form.ownerMobile) || !/^\d{7,15}$/.test(form.ownerMobile.replace(/\D/g, '')))) {setError('Enter a valid owner mobile number.'); return;}
     if (form.image.trim() && !PHOTO_URL.test(form.image.trim())) {setError('Enter a valid photo URL starting with https:// or http://.'); return;}
     const previous = listings.find(item => item.id === editingId);
-    const item = {...form, title: form.title.trim(), fuel: form.fuel.trim(), location: form.location.trim(), image: form.image.trim(), description: form.description.trim(), price, id: editingId || `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`, status: previous?.status || 'Active'};
+    const item = {...form, greenTax: isGreenTaxEligible(form.registrationYear) ? form.greenTax : '', title: form.title.trim(), fuel: form.fuel.trim(), location: form.location.trim(), image: form.image.trim(), description: form.description.trim(), price, id: editingId || `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`, status: previous?.status || 'Active'};
     if (await persist(editingId ? listings.map(saved => saved.id === editingId ? item : saved) : [item, ...listings])) {setVisible(false); setFilter('All');}
   };
   const remove = item => Alert.alert('Delete listing?', `Remove ${item.title} from My Sales?`, [{text: 'Cancel', style: 'cancel'}, {text: 'Delete', style: 'destructive', onPress: () => persist(listings.filter(saved => saved.id !== item.id))}]);
@@ -133,15 +137,23 @@ const MySalesScreen = () => {
   const catalog = form.category === '4 Wheeler' ? CARS : form.category === '2 Wheeler' ? TWO_WHEELERS : OTHER_VEHICLES;
   const modelOptions = [...new Set([form.model, ...catalog.filter(item => !form.BrandName || item.brand.toLowerCase() === form.BrandName.toLowerCase()).map(item => item.model)].filter(Boolean))];
   const registrationYears = Array.from({length: new Date().getFullYear() - 1900 + 2}, (_, index) => String(new Date().getFullYear() + 1 - index));
-  const selectField = (key, label, options) => <View style={styles.field}>
+  const selectField = (key, label, options, disabled = false) => <View style={styles.field}>
     <Text style={styles.label}>{label}</Text>
-    <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Select ${label}`} accessibilityState={{expanded: dropdown === key}} disabled={saving} style={[styles.input, styles.selectInput]} onPress={() => {setDropdown(dropdown === key ? null : key); setBrandOpen(false); }}><Text numberOfLines={1} style={[styles.label, styles.selectValue]}>{form[key] || (key === 'registrationYear' ? 'Select year' : `Select ${label.toLowerCase()}`)}</Text><Icon name="chevron-down" size={16} color={colors.textMuted} /></TouchableOpacity>
-    {!['model', 'registrationYear', 'ownership'].includes(key) && renderOptions(key, label, options)}
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Select ${label}`} accessibilityState={{expanded: dropdown === key, disabled: saving || disabled}} disabled={saving || disabled} style={[styles.input, styles.selectInput, disabled && styles.disabled]} onPress={() => {setDropdown(dropdown === key ? null : key); setBrandOpen(false); }}><Text numberOfLines={1} style={[styles.label, styles.selectValue]}>{form[key] || (key === 'registrationYear' ? 'Select year' : `Select ${label.toLowerCase()}`)}</Text><Icon name="chevron-down" size={16} color={colors.textMuted} /></TouchableOpacity>
+    {!disabled && !['model', 'registrationYear', 'ownership'].includes(key) && renderOptions(key, label, options)}
   </View>;
-  const renderOptions = (key, label, options) => dropdown === key && <ScrollView nestedScrollEnabled style={[styles.dropdownOptions, styles.modelOptions]} keyboardShouldPersistTaps="handled">
-      {(key === 'category' ? options : ['', ...options]).map(value => <TouchableOpacity key={value} accessibilityRole="button" accessibilityLabel={`${label}: ${value || 'Clear'}`} accessibilityState={{selected: form[key] === value}} style={styles.modelOption} onPress={() => {setForm(current => key === 'category' && current.category !== value ? {...current, category: value, model: '', variant: '', BrandName: '', VehicleBrandId: null, VEHICLETYPEID: null, VEHICLETYPENAME: '', VEHICLETYPECODE: '', VehicleCategoryId: null, CATEGORYNAME: '', CATEGORYCODE: '', ParentCategoryID: null, CategoryLevel: null} : {...current, [key]: value}); setDropdown(null); if (key === 'category') {setManualModel(false);} if (key === 'model') {setManualModel(false);}}}><Text style={styles.modelOptionText}>{value || `Select ${label.toLowerCase()}`}</Text></TouchableOpacity>)}
+  const renderOptions = (key, label, options) => dropdown === key && <Modal transparent visible animationType="fade" onRequestClose={() => setDropdown(null)}>
+    <View style={styles.selectOverlay}>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Dismiss options" style={StyleSheet.absoluteFill} onPress={() => setDropdown(null)} />
+      <View accessibilityViewIsModal style={styles.selectPanel}>
+        <View style={styles.selectHeader}><Text style={styles.sectionTitle}>{label}</Text><TouchableOpacity accessibilityRole="button" accessibilityLabel="Close options" onPress={() => setDropdown(null)} style={styles.selectClose}><Icon name="close" size={22} color={colors.text} /></TouchableOpacity></View>
+        <ScrollView nestedScrollEnabled style={styles.dropdownOptions} keyboardShouldPersistTaps="handled">
+      {(key === 'category' ? options : ['', ...options]).map(value => <TouchableOpacity key={value} accessibilityRole="button" accessibilityLabel={`${label}: ${value || 'Clear'}`} accessibilityState={{selected: form[key] === value}} style={styles.modelOption} onPress={() => {setForm(current => key === 'category' && current.category !== value ? {...current, category: value, model: '', variant: '', BrandName: '', VehicleBrandId: null, VEHICLETYPEID: null, VEHICLETYPENAME: '', VEHICLETYPECODE: '', VehicleCategoryId: null, CATEGORYNAME: '', CATEGORYCODE: '', ParentCategoryID: null, CategoryLevel: null} : {...current, [key]: value, ...(key === 'registrationYear' && !isGreenTaxEligible(value) ? {greenTax: ''} : {})}); setDropdown(null); if (key === 'category') {setManualModel(false);} if (key === 'model') {setManualModel(false);}}}><Text style={styles.modelOptionText}>{value || `Select ${label.toLowerCase()}`}</Text></TouchableOpacity>)}
       {key === 'model' && <TouchableOpacity accessibilityRole="button" accessibilityLabel="Enter another model" style={key === 'model' ? styles.modelOption : styles.input} onPress={() => {setManualModel(true); setDropdown(null);}}><Text style={key === 'model' ? styles.modelOptionText : styles.label}>Enter another model</Text></TouchableOpacity>}
-    </ScrollView>;
+        </ScrollView>
+      </View>
+    </View>
+  </Modal>;
 
   const section = (title, icon, children) => (
     <View style={styles.formSection}>
@@ -181,6 +193,7 @@ const MySalesScreen = () => {
           <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
             <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
               {section('Vehicle Identity', 'car-outline', <>
+                {selectField('vendorName', 'Vendor', VENDORS)}
                 {selectField('category', 'Vehicle Type', ['2 Wheeler', '4 Wheeler', 'Commercial'])}
                 <Text style={styles.label}>Brand</Text>{visible && <BrandDropdown category={form.category} value={form} disabled={saving} open={brandOpen} onOpenChange={open => {setBrandOpen(open); setDropdown(null); }} onChange={brand => setForm(current => ({...current, BrandName: brand?.BrandName || '', VehicleBrandId: brand?.VehicleBrandId ?? null, VEHICLETYPEID: brand?.VEHICLETYPEID ?? null, VEHICLETYPENAME: brand?.VEHICLETYPENAME || '', VEHICLETYPECODE: '', VehicleCategoryId: null, CATEGORYNAME: '', CATEGORYCODE: '', ParentCategoryID: null, CategoryLevel: null, model: '', variant: ''}))} />}
                 <View style={[styles.fieldPair, styles.modelPair]}>
@@ -194,6 +207,11 @@ const MySalesScreen = () => {
                 </View>
                 {renderOptions('registrationYear', 'Registration year', registrationYears)}
                 {renderOptions('ownership', 'Owner', ['First owner', 'Second owner', 'Third owner', 'Fourth owner or more'])}
+                <View style={styles.fieldPair}>
+                  <View style={styles.pairedField}>{selectField('insurance', 'Insurance', ['Yes', 'No'])}</View>
+                  <View style={styles.pairedField}>{selectField('greenTax', 'Green Tax', ['Yes', 'No'], !isGreenTaxEligible(form.registrationYear))}</View>
+                </View>
+                {!isGreenTaxEligible(form.registrationYear) && <Text style={styles.note}>Green Tax can be changed when the vehicle is 15 years old, based on registration year.</Text>}
                 {field('registrationNumber', 'Registration number', {placeholder: 'e.g. MH31AB1234', autoCapitalize: 'characters', maxLength: 20})}
               </>)}
 
@@ -262,7 +280,11 @@ const MySalesScreen = () => {
 export default MySalesScreen;
 
 const createStyles = colors => StyleSheet.create({
-  dropdownOptions: {maxHeight: 220},
+  selectOverlay: {flex: 1, justifyContent: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.35)'},
+  selectPanel: {maxHeight: '70%', width: '100%', maxWidth: 480, alignSelf: 'center', borderRadius: 16, backgroundColor: colors.surface, overflow: 'hidden'},
+  selectHeader: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 16, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border},
+  selectClose: {width: 48, height: 48, alignItems: 'center', justifyContent: 'center'},
+  dropdownOptions: {maxHeight: 300},
   modelPair: {alignItems: 'flex-start'},
   modelOptions: {borderWidth: 1, borderColor: colors.border, borderRadius: 12, backgroundColor: colors.surfaceMuted},
   modelOption: {minHeight: 46, paddingHorizontal: 14, paddingVertical: 12, justifyContent: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border},

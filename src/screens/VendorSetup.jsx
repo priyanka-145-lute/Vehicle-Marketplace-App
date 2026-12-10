@@ -7,7 +7,7 @@ import LocationFields from '../components/LocationFields';
 import {useThemeStyles} from '../theme/colors';
 
 const EMPTY_SERVICE = {name: '', description: '', image: ''};
-const EMPTY_BUSINESS = {name: '', address: '', city: '', area: '', shortDescription: '', longDescription: '', image: ''};
+const EMPTY_BUSINESS = {name: '', address: '', city: '', area: '', mapLink: '', shortDescription: '', longDescription: '', image: ''};
 const SECTIONS = {
   VendorBusinessDetails: {title: 'Business Details', icon: 'storefront-outline', empty: EMPTY_BUSINESS},
   VendorServices: {title: 'Services', icon: 'construct-outline', empty: []},
@@ -59,7 +59,7 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
     AsyncStorage.getItem(storageKey).then(raw => {
       let value = raw === null ? section.empty : JSON.parse(raw);
       if (!isImages && !isServices && value && typeof value === 'object' && !Array.isArray(value)) {
-        value = {address: '', city: '', area: '', ...value};
+        value = {address: '', city: '', area: '', mapLink: '', ...value};
       }
       const valid = isImages ? Array.isArray(value) && value.every(uri => typeof uri === 'string')
         : isServices ? Array.isArray(value) && value.every(row => isTextRecord(row, EMPTY_SERVICE))
@@ -166,6 +166,7 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
               {imageField(data.image, 'banner image', uri => setData(current => ({...current, image: uri})))}
               {field('Business name', data.name, name => setData(current => ({...current, name})), {maxLength: 80})}
               {field('Address', data.address, address => setData(current => ({...current, address})), {multiline: true, maxLength: 300})}
+              {field('Map link', data.mapLink, mapLink => setData(current => ({...current, mapLink})), {placeholder: 'https://maps.google.com/...', keyboardType: 'url', autoCapitalize: 'none', autoCorrect: false, maxLength: 2048})}
               {!data.locationDetails?.cityId && (data.city || data.area) ? <Text style={styles.note}>Saved location: {[data.city, data.area].filter(Boolean).join(', ')}</Text> : null}
               <LocationFields cityAreaOnly value={data.locationDetails} disabled={busy} onChange={locationDetails => setData(current => ({...current, locationDetails, city: locationDetails.cityName || '', area: locationDetails.areaName || ''}))} />
               {field('Short description', data.shortDescription, shortDescription => setData(current => ({...current, shortDescription})), {multiline: true, maxLength: 120})}
@@ -174,7 +175,9 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
             <Button title="Save Business Details" disabled={busy} onPress={() => {
               const name = data.name.trim();
               if (!name) {setError('Enter a business name.'); return;}
-              save({...data, name, address: data.address.trim(), city: data.city.trim(), area: data.area.trim(), shortDescription: data.shortDescription.trim(), longDescription: data.longDescription.trim()}, navigation.goBack);
+              const mapLink = data.mapLink.trim();
+              if (mapLink && !/^https?:\/\/[^\s/?#]+(?:[/?#][^\s]*)?$/i.test(mapLink)) {setError('Enter a valid map link starting with https:// or http://.'); return;}
+              save({...data, name, mapLink, address: data.address.trim(), city: data.city.trim(), area: data.area.trim(), shortDescription: data.shortDescription.trim(), longDescription: data.longDescription.trim()}, navigation.goBack);
             }} />
           </>}
         {busy && <ActivityIndicator accessibilityLabel="Working" color="#ef4444" />}
