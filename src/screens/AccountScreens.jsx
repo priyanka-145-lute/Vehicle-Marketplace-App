@@ -10,7 +10,7 @@ import {useTheme} from '../context/ThemeContext';
 import LocationFields from '../components/LocationFields';
 import vendorLocations from '../data/vendorLocations';
 import VendorSetup from './VendorSetup';
-import {useDeleteAddressMutation, useGetProfileQuery, useGetUserAddressByIdMutation, useGetUserAddressesQuery, useUpdateAddressMutation} from '../redux/api';
+import {useDeleteAddressMutation, useGetBusinessProfileQuery, useGetProfileQuery, useGetUserAddressByIdMutation, useGetUserAddressesQuery, useSaveBusinessProfileMutation, useUpdateAddressMutation} from '../redux/api';
 
 export const AccountLogoutContext = createContext(null);
 const ProfileContext = createContext(null);
@@ -36,6 +36,13 @@ const AccountScreen = ({navigation}) => {
 
   const {profile, loading} = useContext(ProfileContext);
   const logout = useContext(AccountLogoutContext);
+  const {currentData: vendorProfile, isFetching: vendorLoading, isError: vendorError, refetch: retryVendor} =
+    useGetBusinessProfileQuery(undefined, {refetchOnMountOrArgChange: true});
+  const hasBusiness = Boolean(vendorProfile?.data.length);
+  const manageBusinessTitle = vendorProfile?.data[0]?.ApprovalStatus === 'Pending'
+    ? 'Manage Business · Request Pending' : 'Manage Business';
+  const vendorTitle = vendorLoading ? 'Loading business profile…'
+    : vendorError ? 'Try Again' : hasBusiness ? manageBusinessTitle : 'Register as a Vendor';
   const options = [
     ['My Profile', 'View and edit your details', 'person-outline', 'Profile'],
     ['Contact Us', 'Help and support', 'chatbubble-ellipses-outline', 'ContactUs'],
@@ -46,7 +53,8 @@ const AccountScreen = ({navigation}) => {
     <View style={[styles.profileCard, styles.accountProfile]}><View style={styles.accountAvatarRing}><Avatar name={profile.name} /></View><Text style={[styles.name, styles.accountName]}>{loading ? 'Loading profile…' : profile.name || 'Your Profile'}</Text></View>
     <Text style={[styles.sectionLabel, styles.accountSectionLabel]}>ACCOUNT & SUPPORT</Text>
     <View style={[styles.card, styles.accountMenu]}>{options.map(([title, subtitle, icon, route], index) => <TouchableOpacity key={route} accessibilityRole="button" onPress={() => navigation.navigate(route)} style={[styles.menuRow, styles.accountMenuRow, index !== options.length - 1 && styles.divider]}><View style={[styles.menuIcon, styles.accountMenuIcon]}><Icon name={icon} size={22} color="#ef4444" /></View><View style={styles.flex}><Text style={styles.menuTitle}>{title}</Text><Text style={styles.muted}>{subtitle}</Text></View><View style={styles.accountChevron}><Icon name="chevron-forward" size={16} color={colors.textMuted} /></View></TouchableOpacity>)}</View>
-    <Button title="Register as a Vendor" style={styles.accountVendorButton} onPress={() => navigation.navigate('VendorRegistration')} />
+    <Button title={vendorTitle} disabled={vendorLoading} style={styles.accountVendorButton} onPress={vendorError ? retryVendor : () => navigation.navigate(hasBusiness ? 'VendorSetup' : 'VendorRegistration')} />
+    {vendorError && <Text accessibilityRole="alert" style={styles.error}>Could not load your business profile. Please try again.</Text>}
     <TouchableOpacity accessibilityRole="button" style={[styles.logout, styles.accountLogout]} onPress={() => Alert.alert('Log out?', 'You will return to the sign-in flow. Your saved data will remain on this device.', [{text: 'Cancel', style: 'cancel'}, {text: 'Log Out', style: 'destructive', onPress: logout}])}><Icon name="log-out-outline" size={22} color="#ef4444" /><Text style={styles.logoutText}>Log Out</Text></TouchableOpacity>
   </ScrollView></Page>;
 };
@@ -71,10 +79,11 @@ const VENDOR_FIELDS = [
   ['email', 'Email', {placeholder: 'you@example.com', keyboardType: 'email-address', autoCapitalize: 'none', autoCorrect: false, maxLength: 254}],
   ['mobile', 'Mobile number', {placeholder: '10-digit number', keyboardType: 'phone-pad', maxLength: 10}],
   ['businessName', 'Business name', {placeholder: 'Enter business name', autoCapitalize: 'words', maxLength: 80}],
-  ['serviceType', 'Service type', {placeholder: 'Enter service type', autoCapitalize: 'words', maxLength: 100}],
+  ['serviceType', 'Service ID', {placeholder: 'Enter service ID', keyboardType: 'number-pad'}],
   ['address', 'Address', {placeholder: 'Street and area', multiline: true, maxLength: 250}],
   ['district', 'District', {placeholder: 'Enter district', autoCapitalize: 'words', maxLength: 80}],
   ['city', 'City', {placeholder: 'Enter city', autoCapitalize: 'words', maxLength: 80}],
+  ['pincode', 'Pincode', {placeholder: '6-digit pincode', keyboardType: 'number-pad', maxLength: 6}],
 ];
 const vendorDistricts = Object.keys(vendorLocations);
 
@@ -89,14 +98,47 @@ const VendorSetupScreen = props => {
   return <VendorSetup key={`${props.route.name}:${accountId}`} {...props} accountId={accountId} Page={Page} Button={Button} />;
 };
 
+const BUSINESS_PROFILE_FIELDS = [
+  ['Business name', 'BusinessName'],
+  ['Owner name', 'OwnerName'],
+  ['Mobile number', 'Mobile'],
+  ['Email', 'Email'],
+  ['Address', 'BusinessAddress'],
+  ['District', 'District'],
+  ['City', 'City'],
+  ['Pincode', 'Pincode'],
+  ['Service ID', 'ServicesId'],
+  ['Approval status', 'ApprovalStatus'],
+];
+
+const VendorBusinessProfileScreen = ({navigation}) => {
+  const {styles} = useThemeStyles(createStyles);
+  const {currentData, isFetching, isError, refetch} = useGetBusinessProfileQuery(undefined, {refetchOnMountOrArgChange: true});
+  const business = currentData?.data[0];
+  return <Page title="Business Profile" navigation={navigation}>
+    <ScrollView contentContainerStyle={styles.content}>
+      {isFetching ? <ActivityIndicator accessibilityLabel="Loading business profile" color="#ef4444" /> : isError ? <>
+        <Text accessibilityRole="alert" style={styles.error}>Could not load your business profile.</Text>
+        <Button title="Try Again" onPress={refetch} />
+      </> : business ? <View style={styles.card}>
+        {BUSINESS_PROFILE_FIELDS.map(([label, key]) => <View key={key} style={styles.detail}>
+          <Text style={styles.muted}>{label}</Text>
+          <Text style={styles.value}>{business[key] ?? 'Not added'}</Text>
+        </View>)}
+      </View> : <Text style={styles.note}>No business profile found.</Text>}
+    </ScrollView>
+  </Page>;
+};
+
 const VendorRegistrationScreen = ({navigation}) => {
   const {colors, styles} = useThemeStyles(createStyles);
+  const [saveBusinessProfile] = useSaveBusinessProfileMutation();
   const {profile} = useContext(ProfileContext);
   const accountId = useVendorAccountId();
   const storageKey = accountId ? `vehicle-vendor-registration:${accountId}` : null;
   const [form, setForm] = useState(() => ({
     name: profile.name, email: profile.email, mobile: profile.mobile, city: profile.city,
-    address: '', district: '', businessName: '', serviceType: '',
+    address: '', district: '', businessName: '', serviceType: '', pincode: '',
   }));
   const [registration, setRegistration] = useState(undefined);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -113,7 +155,7 @@ const VendorRegistrationScreen = ({navigation}) => {
     AsyncStorage.getItem(storageKey).then(raw => {
       let saved = raw ? JSON.parse(raw) : null;
       if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
-        saved = {businessName: '', serviceType: '', ...saved};
+        saved = {businessName: '', serviceType: '', pincode: '', ...saved};
       }
       if (raw !== null && (!saved || VENDOR_FIELDS.some(([key]) => typeof saved[key] !== 'string') || typeof saved.registeredAt !== 'string' || !Number.isFinite(Date.parse(saved.registeredAt)))) {
         throw new Error('Invalid vendor registration');
@@ -132,17 +174,35 @@ const VendorRegistrationScreen = ({navigation}) => {
     if (Object.values(details).some(value => !value)) {setError('Please fill in all registration details.'); return;}
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(details.email)) {setError('Enter a valid email address.'); return;}
     if (!/^\d{10}$/.test(details.mobile)) {setError('Enter a valid 10-digit mobile number.'); return;}
+    if (!/^\d+$/.test(details.serviceType)) {setError('Enter a valid numeric service ID.'); return;}
+    if (!/^\d{6}$/.test(details.pincode)) {setError('Enter a valid 6-digit pincode.'); return;}
     busy.current = true;
     setSaving(true);
     setError('');
     try {
+      const response = await saveBusinessProfile({
+        BusinessName: details.businessName,
+        BusinessAddress: details.address,
+        Mobile: details.mobile,
+        Email: details.email,
+        OwnerName: details.name,
+        ServicesId: details.serviceType,
+        City: details.city,
+        District: details.district,
+        Pincode: details.pincode,
+      }).unwrap();
+      const result = response?.data?.[0];
+      if (response?.success !== true || result?.Status !== 1) {
+        setError(result?.Message || (response?.success === false ? response.message : '') || 'Could not save your vendor registration. Please try again.');
+        return;
+      }
       const record = {...details, registeredAt: registration?.registeredAt ?? new Date().toISOString()};
       await AsyncStorage.setItem(storageKey, JSON.stringify(record));
       setForm(record);
       setRegistration(record);
-      navigation.navigate('VendorSetup');
-    } catch {
-      setError('Could not save your vendor registration. Please try again.');
+      navigation.replace('VendorSetup');
+    } catch (failure) {
+      setError(failure?.data?.message || 'Could not save your vendor registration. Please try again.');
     } finally {
       busy.current = false;
       setSaving(false);
@@ -396,6 +456,7 @@ const AccountNavigator = () => {
       <Stack.Screen name="EditProfile" component={EditProfileScreen} />
       <Stack.Screen name="VendorRegistration" component={VendorRegistrationScreen} />
       <Stack.Screen name="VendorSetup" component={VendorSetupScreen} />
+      <Stack.Screen name="VendorBusinessProfile" component={VendorBusinessProfileScreen} />
       <Stack.Screen name="VendorServices" component={VendorSetupScreen} />
       <Stack.Screen name="VendorImages" component={VendorSetupScreen} />
       <Stack.Screen name="VendorBusinessDetails" component={VendorSetupScreen} />

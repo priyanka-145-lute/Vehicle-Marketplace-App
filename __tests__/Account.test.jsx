@@ -5,17 +5,24 @@ import {Alert, Linking, Text, TextInput, TouchableOpacity} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {keepLocalCopy, pick} from '@react-native-documents/picker';
 import AccountNavigator, {AccountLogoutContext} from '../src/screens/AccountScreens';
-import {useDeleteAddressMutation, useGetProfileQuery, useGetUserAddressByIdMutation, useGetUserAddressesQuery, useUpdateAddressMutation} from '../src/redux/api';
+import {useDeleteAddressMutation, useDeleteGalleryImageMutation, useGetBusinessProfileQuery, useGetMyGalleryQuery, useGetProfileQuery, useGetUserAddressByIdMutation, useGetUserAddressesQuery, useSaveBusinessDetailsMutation, useSaveBusinessProfileMutation, useSaveGalleryMutation, useUpdateAddressMutation} from '../src/redux/api';
 
 jest.mock('@react-native-async-storage/async-storage', () => ({getItem: jest.fn(), setItem: jest.fn()}));
 jest.mock('@react-native-documents/picker', () => ({pick: jest.fn(), keepLocalCopy: jest.fn()}));
 jest.mock('react-redux', () => ({useSelector: jest.fn(selector => selector({auth: {session: {userId: 10}}}))}));
 
 jest.mock('../src/redux/api', () => ({
+  BASE_URL: 'https://apipro.gadidekho.online/api/',
   useGetBusinessCitiesQuery: jest.fn(() => ({currentData: {success: true, data: [{CityID: 1, CityName: 'Nagpur', CountryID: 1, StateID: 1}]}})),
   useGetUserAddressByIdMutation: jest.fn(() => [jest.fn()]),
   useUpdateAddressMutation: jest.fn(() => [jest.fn()]),
   useDeleteAddressMutation: jest.fn(() => [jest.fn()]),
+  useSaveBusinessProfileMutation: jest.fn(() => [jest.fn()]),
+  useSaveBusinessDetailsMutation: jest.fn(() => [jest.fn()]),
+  useSaveGalleryMutation: jest.fn(() => [jest.fn()]),
+  useGetMyGalleryQuery: jest.fn(() => ({})),
+  useDeleteGalleryImageMutation: jest.fn(() => [jest.fn()]),
+  useGetBusinessProfileQuery: jest.fn(() => ({})),
   useGetProfileQuery: jest.fn(() => ({})),
   useGetUserAddressesQuery: jest.fn(),
   useGetCountriesQuery: jest.fn(() => ({currentData: {success: true, data: [{CountryID: 1, CountryName: 'India'}]}})),
@@ -33,7 +40,7 @@ jest.mock('@react-navigation/native-stack', () => {
       const [history, setHistory] = ReactModule.useState(['AccountHome']);
       const name = history[history.length - 1];
       const route = ReactModule.Children.toArray(children).find(child => child.props.name === name);
-      return ReactModule.createElement(route.props.component, {navigation: {navigate: next => setHistory(current => [...current, next]), goBack: () => setHistory(current => current.slice(0, -1)), canGoBack: () => history.length > 1}, route: {name}});
+      return ReactModule.createElement(route.props.component, {navigation: {navigate: next => setHistory(current => [...current, next]), replace: next => setHistory(current => [...current.slice(0, -1), next]), goBack: () => setHistory(current => current.slice(0, -1)), canGoBack: () => history.length > 1}, route: {name}});
     },
     Screen: () => null,
   })};
@@ -65,7 +72,36 @@ test('backend profile supplies Account, My Profile and the edit form; failures c
   await act(async () => tree.unmount());
 });
 
+test('existing vendors open setup and can view the backend business profile', async () => {
+  const response = {success: true, data: [{BusinessName: 'Test Garage', ServicesId: 2000, ApprovalStatus: 'Pending'}]};
+  const refetch = jest.fn();
+  useGetBusinessProfileQuery.mockReturnValue({isError: true, refetch});
+  let tree;
+  await act(async () => {tree = create(<AccountNavigator />);});
+  const hasText = value => tree.root.findAllByType(Text).some(node => node.props.children === value);
+  await press(tree, 'Try Again');
+  expect(refetch).toHaveBeenCalledTimes(1);
+  expect(hasText('Could not load your business profile. Please try again.')).toBe(true);
+  expect(hasText('Vendor Registration')).toBe(false);
+  useGetBusinessProfileQuery.mockReturnValue({currentData: response});
+  await act(async () => tree.update(<AccountNavigator />));
+  expect(hasText('Register as a Vendor')).toBe(false);
+  await press(tree, 'Manage Business · Request Pending');
+  expect(hasText('Business Setup')).toBe(true);
+  expect(hasText('Vendor Registration')).toBe(false);
+  await press(tree, 'Business Profile');
+  expect(hasText('Test Garage')).toBe(true);
+  expect(hasText('Pending')).toBe(true);
+  await act(async () => tree.unmount());
+  useGetBusinessProfileQuery.mockReturnValue({});
+});
+
 test('vendor registration validates details and reopens the saved record for the same account', async () => {
+  const unwrap = jest.fn()
+    .mockResolvedValue({success: true, data: [{Status: 1}]})
+    .mockResolvedValueOnce({success: true, data: [{Status: 0, Message: 'Invalid service'}]});
+  const saveBusinessProfile = jest.fn(() => ({unwrap}));
+  useSaveBusinessProfileMutation.mockReturnValue([saveBusinessProfile]);
   useGetProfileQuery.mockReturnValue({currentData: {success: true, data: [{UserID: 10, FirstName: 'Test', LastName: 'Vendor', MobileNo: '9876543210', Email: 'vendor@example.com'}]}});
   let tree;
   await act(async () => {tree = create(<AccountNavigator />);});
@@ -77,12 +113,13 @@ test('vendor registration validates details and reopens the saved record for the
   expect(field('Name').props.value).toBe('Test Vendor');
   expect(field('Event category')).toBeUndefined();
   expect(field('Business name').props.value).toBe('');
-  expect(field('Service type').props.value).toBe('');
+  expect(field('Service ID').props.value).toBe('');
   await press(tree, 'Save Registration');
   expect(AsyncStorage.setItem).not.toHaveBeenCalled();
   await act(async () => field('Address').props.onChangeText('Main Road'));
   await act(async () => field('Business name').props.onChangeText('  Test Garage  '));
-  await act(async () => field('Service type').props.onChangeText('  Vehicle detailing  '));
+  await act(async () => field('Service ID').props.onChangeText('2000'));
+  await act(async () => field('Pincode').props.onChangeText('440027'));
   await press(tree, 'Select District');
   await press(tree, 'District: Pune');
   await press(tree, 'Select City');
@@ -94,15 +131,23 @@ test('vendor registration validates details and reopens the saved record for the
   await press(tree, 'Select City');
   await press(tree, 'City: Nagpur');
   await press(tree, 'Save Registration');
+  expect(saveBusinessProfile).toHaveBeenCalledTimes(1);
+  expect(saveBusinessProfile).toHaveBeenCalledWith({
+    BusinessName: 'Test Garage', BusinessAddress: 'Main Road', Mobile: '9876543210',
+    Email: 'vendor@example.com', OwnerName: 'Test Vendor', ServicesId: '2000',
+    City: 'Nagpur', District: 'Nagpur', Pincode: '440027',
+  });
+  expect(AsyncStorage.setItem).not.toHaveBeenCalled();
+  expect(tree.root.findAllByType(Text).some(node => node.props.children === 'Invalid service')).toBe(true);
+  await press(tree, 'Save Registration');
   const [key, raw] = AsyncStorage.setItem.mock.calls[0];
   expect(key).toBe('vehicle-vendor-registration:10');
   const registration = JSON.parse(raw);
   expect(registration).toMatchObject({name: 'Test Vendor', mobile: '9876543210', district: 'Nagpur', city: 'Nagpur', registeredAt: expect.any(String)});
   expect(registration).not.toHaveProperty('eventCategory');
-  expect(registration).toMatchObject({businessName: 'Test Garage', serviceType: 'Vehicle detailing'});
+  expect(registration).toMatchObject({businessName: 'Test Garage', serviceType: '2000', pincode: '440027'});
   AsyncStorage.getItem.mockImplementation(async requestedKey => requestedKey === key ? JSON.stringify({...registration, eventCategory: 'Photography, Hall'}) : null);
   expect(tree.root.findAllByType(Text).some(node => node.props.children === 'Business Setup')).toBe(true);
-  await press(tree, 'Go back');
   await press(tree, 'Go back');
   useGetProfileQuery.mockReturnValue({isError: true});
   await act(async () => tree.update(<AccountNavigator />));
@@ -113,7 +158,7 @@ test('vendor registration validates details and reopens the saved record for the
   }
   expect(field('Address').props.value).toBe('Main Road');
   expect(field('Business name').props.value).toBe('Test Garage');
-  expect(field('Service type').props.value).toBe('Vehicle detailing');
+  expect(field('Service ID').props.value).toBe('2000');
   expect(field('Address').props.editable).toBe(true);
   await act(async () => field('Address').props.onChangeText('New Road'));
   await press(tree, 'Save Changes');
@@ -127,14 +172,52 @@ test('vendor registration validates details and reopens the saved record for the
   expect(hasText('Vehicle detailing')).toBe(true);
   await press(tree, 'Go back');
 
+  const galleryKey = 'vehicle-vendor-setup:10:VendorImages';
+  const galleryPath = '/uploads/businessVendor/businessgallery/42/gallery.jpg';
+  const galleryUrl = `https://apipro.gadidekho.online${galleryPath}`;
+  const uploadGallery = jest.fn(() => ({unwrap: async () => ({status: true, data: [{imagePath: galleryPath}]})}))
+    .mockReturnValueOnce({unwrap: async () => ({status: false, message: 'Upload failed.'})});
+  useSaveGalleryMutation.mockReturnValue([uploadGallery]);
+  useGetBusinessProfileQuery.mockReturnValue({currentData: {data: [{BusinessProfileID: 42}]}});
   await press(tree, 'Add Images');
   pick.mockResolvedValue([{uri: 'content://vendor-image', name: 'gallery.jpg', type: 'image/jpeg', hasRequestedType: true, size: 1000}]);
   keepLocalCopy.mockResolvedValue([{status: 'success', localUri: 'file:///vendor-gallery.jpg'}]);
   await press(tree, 'Add image');
+  const galleryAppend = jest.spyOn(FormData.prototype, 'append').mockImplementation(() => {});
   await press(tree, 'Save Images');
-  expect(AsyncStorage.setItem).toHaveBeenCalledWith('vehicle-vendor-setup:10:VendorImages', JSON.stringify(['file:///vendor-gallery.jpg']));
+  expect(hasText('Upload failed.')).toBe(true);
+  expect(AsyncStorage.setItem.mock.calls.some(([savedKey]) => savedKey === galleryKey)).toBe(false);
+  expect(galleryAppend.mock.calls).toEqual([
+    ['Images', {uri: 'file:///vendor-gallery.jpg', name: 'vendor-gallery.jpg', type: 'image/jpeg'}],
+    ['BusinessProfileID', '42'],
+  ]);
+  await press(tree, 'Save Images');
+  galleryAppend.mockRestore();
+  expect(AsyncStorage.setItem).toHaveBeenCalledWith(galleryKey, '[]');
+  useGetMyGalleryQuery.mockReturnValue({currentData: {status: true, data: [{galleryID: 17, imagePath: galleryPath}]}});
+  const deleteGalleryImage = jest.fn(() => ({unwrap: async () => {
+    useGetMyGalleryQuery.mockReturnValue({currentData: {status: true, data: []}});
+  }}));
+  useDeleteGalleryImageMutation.mockReturnValue([deleteGalleryImage]);
+  const galleryAlert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await press(tree, 'Add Images');
+  expect(tree.root.findAllByProps({uri: galleryUrl}).length).toBeGreaterThan(0);
+  await press(tree, 'Remove image 1');
+  expect(deleteGalleryImage).not.toHaveBeenCalled();
+  const [, , galleryActions] = galleryAlert.mock.calls[0];
+  await act(async () => galleryActions.find(action => action.text === 'Delete').onPress());
+  expect(deleteGalleryImage).toHaveBeenCalledWith(17);
+  await act(async () => tree.update(<AccountNavigator />));
+  expect(hasText('No images added yet.')).toBe(true);
+  galleryAlert.mockRestore();
+  await press(tree, 'Save Images');
+  expect(uploadGallery).toHaveBeenCalledTimes(2);
+  useGetBusinessProfileQuery.mockReturnValue({});
 
   const businessKey = 'vehicle-vendor-setup:10:VendorBusinessDetails';
+  const saveBusinessDetails = jest.fn(() => ({unwrap: async () => ({success: true})}))
+    .mockReturnValueOnce({unwrap: async () => ({success: false, message: 'Could not upload the banner.'})});
+  useSaveBusinessDetailsMutation.mockReturnValue([saveBusinessDetails]);
   AsyncStorage.getItem.mockImplementation(async requestedKey => requestedKey === businessKey ? JSON.stringify({name: 'Old Garage', shortDescription: '', longDescription: '', image: ''}) : null);
   await press(tree, 'Add Business Details');
   expect(field('Business name').props.value).toBe('Old Garage');
@@ -151,7 +234,27 @@ test('vendor registration validates details and reopens the saved record for the
   expect(tree.root.findAllByProps({accessibilityLabel: 'Select Country'})).toHaveLength(0);
   expect(tree.root.findAllByProps({accessibilityLabel: 'Select State'})).toHaveLength(0);
   for (const label of ['Select City', 'City: Nagpur', 'Select Area', 'Area: Ayodhya Nagar']) {await press(tree, label);}
+  await act(async () => field('District').props.onChangeText('Nagpur'));
+  keepLocalCopy.mockResolvedValue([{status: 'success', localUri: 'file:///vendor-banner.jpg'}]);
+  await press(tree, 'Add banner image');
+  expect(hasText('Change banner image')).toBe(false);
+  expect(hasText('Remove banner image')).toBe(false);
+  await press(tree, 'Change banner image');
+  await press(tree, 'Remove banner image');
+  expect(hasText('Add banner image')).toBe(true);
+  await press(tree, 'Add banner image');
+  const append = jest.spyOn(FormData.prototype, 'append').mockImplementation(() => {});
   await press(tree, 'Save Business Details');
+  expect(hasText('Could not upload the banner.')).toBe(true);
+  expect(AsyncStorage.setItem.mock.calls.some(([savedKey]) => savedKey === businessKey)).toBe(false);
+  expect(Object.fromEntries(append.mock.calls)).toEqual({
+    BusinessName: 'Test Garage', BusinessAddress: 'Workshop Road, Nagpur',
+    MapLink: 'https://maps.app.goo.gl/TestGarage', City: 'Nagpur', District: 'Nagpur',
+    Pincode: '440024', ShortDescription: '', LongDescription: '',
+    BannerFile: {uri: 'file:///vendor-banner.jpg', name: 'vendor-banner.jpg', type: 'image/jpeg'},
+  });
+  await press(tree, 'Save Business Details');
+  append.mockRestore();
   expect(AsyncStorage.setItem).toHaveBeenCalledWith('vehicle-vendor-setup:10:VendorBusinessDetails', expect.stringContaining('Test Garage'));
   const savedBusiness = AsyncStorage.setItem.mock.calls.find(([savedKey]) => savedKey === businessKey)[1];
   expect(JSON.parse(savedBusiness).address).toBe('Workshop Road, Nagpur');

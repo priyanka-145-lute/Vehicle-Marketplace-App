@@ -259,20 +259,24 @@ test('brand GET uses session authorization without adding request parameters or 
 });
 
 
-test('business city choices combine states without requiring country or state fields', async () => {
+test('business city choices combine states and skip states with no city data', async () => {
   const payloads = [
-    [{CountryID: 1}], [{StateID: 1}, {StateID: 2}],
-    [{CityID: 10, CityName: 'Nagpur'}], [{CityID: 20, CityName: 'Other City'}],
+    [{CountryID: 1}], [{StateID: 1}, {StateID: 2}, {StateID: 3}],
+    null, [{CityID: 10, CityName: 'Nagpur'}], [{CityID: 20, CityName: 'Other City'}],
   ];
-  global.fetch = jest.fn(async () => new global.Response(JSON.stringify({success: true, data: payloads.shift()}), {status: 200, headers: {'Content-Type': 'application/json'}}));
+  global.fetch = jest.fn(async () => {
+    const data = payloads.shift();
+    const body = data ? {success: true, data} : {success: false, message: 'City data not found'};
+    return new global.Response(JSON.stringify(body), {status: data ? 200 : 404, headers: {'Content-Type': 'application/json'}});
+  });
   const request = store.dispatch(api.endpoints.getBusinessCities.initiate());
   await expect(request.unwrap()).resolves.toEqual({success: true, data: [
-    {CityID: 10, CityName: 'Nagpur', CountryID: 1, StateID: 1},
-    {CityID: 20, CityName: 'Other City', CountryID: 1, StateID: 2},
+    {CityID: 10, CityName: 'Nagpur', CountryID: 1, StateID: 2},
+    {CityID: 20, CityName: 'Other City', CountryID: 1, StateID: 3},
   ]});
   expect(global.fetch.mock.calls.map(([sent]) => sent.url)).toEqual([
     `${BASE_URL}Master/Country`, `${BASE_URL}Master/State?CountryID=1`,
-    `${BASE_URL}Master/City?stateid=1`, `${BASE_URL}Master/City?stateid=2`,
+    `${BASE_URL}Master/City?stateid=1`, `${BASE_URL}Master/City?stateid=2`, `${BASE_URL}Master/City?stateid=3`,
   ]);
   request.unsubscribe();
 });

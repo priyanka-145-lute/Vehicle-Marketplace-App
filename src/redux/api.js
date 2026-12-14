@@ -63,6 +63,7 @@ const baseQueryWithRefresh = async (args, queryApi, extraOptions) => {
 };
 
 export const api = createApi({
+  tagTypes: ['BusinessProfile', 'BusinessGallery'],
   reducerPath: 'api',
   baseQuery: baseQueryWithRefresh,
   endpoints: builder => ({
@@ -134,8 +135,11 @@ export const api = createApi({
     }),
     getBusinessCities: builder.query({
       async queryFn(_arg, _api, _options, fetch) {
-        const load = async args => {
+        const load = async (args, emptyMessage) => {
           const result = await fetch(args);
+          if (emptyMessage && result.error?.status === 404 && result.error.data?.message === emptyMessage) {
+            return [];
+          }
           if (result.error) {throw result.error;}
           if (result.data?.success !== true || !Array.isArray(result.data.data)) {
             throw {status: 'CUSTOM_ERROR', error: 'Could not load city options.'};
@@ -147,9 +151,16 @@ export const api = createApi({
           const rows = [];
           for (const country of countries) {
             const states = await load({url: 'Master/State', method: 'POST', params: {CountryID: country.CountryID}});
-            for (const state of states) {
-              const cities = await load({url: 'Master/City', method: 'POST', params: {stateid: state.StateID}});
-              rows.push(...cities.map(city => ({...city, CountryID: country.CountryID, StateID: state.StateID})));
+            const batchSize = 6;
+            for (let index = 0; index < states.length; index += batchSize) {
+              const citiesByState = await Promise.all(states.slice(index, index + batchSize).map(async state => {
+                const cities = await load(
+                  {url: 'Master/City', method: 'POST', params: {stateid: state.StateID}},
+                  'City data not found',
+                );
+                return cities.map(city => ({...city, CountryID: country.CountryID, StateID: state.StateID}));
+              }));
+              rows.push(...citiesByState.flat());
             }
           }
           return {data: {success: true, data: rows}};
@@ -168,6 +179,39 @@ export const api = createApi({
     registerUser: builder.mutation({
       query: body => ({url: 'AuthCustomer/RegisterUser', method: 'POST', body}),
     }),
+    saveBusinessProfile: builder.mutation({
+      query: body => ({url: 'Auth/SaveBusinessProfile', method: 'POST', body}),
+      invalidatesTags: result => result?.success === true && result.data?.[0]?.Status === 1 ? ['BusinessProfile'] : [],
+    }),
+    saveBusinessDetails: builder.mutation({
+      query: body => ({url: 'Auth/SaveBusinessDetaiil', method: 'POST', body}),
+      invalidatesTags: result => result?.success === true ? ['BusinessProfile'] : [],
+    }),
+    saveGallery: builder.mutation({
+      query: body => ({url: 'Auth/SaveGallery', method: 'POST', body}),
+      invalidatesTags: result => result?.status === true ? ['BusinessGallery'] : [],
+    }),
+    getMyGallery: builder.query({
+      query: () => ({
+        url: 'Auth/GetMyGallery',
+        validateStatus: (response, body) => response.ok && body?.status === true && Array.isArray(body.data),
+      }),
+      providesTags: ['BusinessGallery'],
+    }),
+    deleteGalleryImage: builder.mutation({
+      query: galleryID => ({
+        url: 'Auth/DeleteImage', method: 'POST', params: {galleryID},
+        validateStatus: (response, body) => response.ok && body?.status !== false && body?.success !== false,
+      }),
+      invalidatesTags: (_result, error) => error ? [] : ['BusinessGallery'],
+    }),
+    getBusinessProfile: builder.query({
+      query: () => ({
+        url: 'Auth/GetBusinessProfile',
+        validateStatus: (response, body) => response.ok && body?.success === true && Array.isArray(body.data),
+      }),
+      providesTags: ['BusinessProfile'],
+    }),
     getVehicles: builder.query({
       query: params => ({url: 'vehicles', params}),
     }),
@@ -175,6 +219,9 @@ export const api = createApi({
 });
 
 export const {useGetVehiclesQuery, useRegisterUserMutation, useSendOtpMutation, useVerifyOtpMutation, useRefreshTokenMutation} = api;
+export const {useSaveBusinessProfileMutation, useGetBusinessProfileQuery} = api;
+export const {useSaveBusinessDetailsMutation, useSaveGalleryMutation} = api;
+export const {useGetMyGalleryQuery, useDeleteGalleryImageMutation} = api;
 export const {useGetCountriesQuery, useGetStatesQuery, useGetCitiesQuery, useGetAreasQuery, useGetBusinessCitiesQuery} = api;
 export const {useGetBannersQuery} = api;
 export const {useGetLatestVehiclesQuery} = api;

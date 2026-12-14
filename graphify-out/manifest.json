@@ -18,9 +18,9 @@
     "semantic_hash": ""
   },
   "__tests__/Account.test.jsx": {
-    "mtime": 1796552289.275592,
-    "seen": 1796552351.595672,
-    "ast_hash": "1a88183a67afd8f017da325ca50cde61",
+    "mtime": 1796908968.720752,
+    "seen": 1796908980.7274864,
+    "ast_hash": "37878a585ade6ea0214199fcedcc7a4d",
     "semantic_hash": ""
   },
   "__tests__/App.test.tsx": {
@@ -276,9 +276,9 @@
     "semantic_hash": ""
   },
   "src/navigation/AppNavigator.jsx": {
-    "mtime": 1793192846.6824121,
-    "seen": 1793192885.2150366,
-    "ast_hash": "ab85c2adfff069dd9a2ec6ee8e41019d",
+    "mtime": 1796905488.6835802,
+    "seen": 1796905593.4643319,
+    "ast_hash": "5ef1cf9cd5decc2c72e0ecd643461739",
     "semantic_hash": ""
   },
   "src/navigation/AuthStack.jsx": {
@@ -294,9 +294,9 @@
     "semantic_hash": ""
   },
   "src/screens/AccountScreens.jsx": {
-    "mtime": 1796205778.1714947,
-    "seen": 1796205807.9298332,
-    "ast_hash": "b14e7cdcb2d6535f684d851a8e12b060",
+    "mtime": 1796907871.5725067,
+    "seen": 1796907885.5840197,
+    "ast_hash": "287a6f085ff30be3cf81bba4903201ec",
     "semantic_hash": ""
   },
   "src/screens/AllFourWheelersScreen.jsx": {
@@ -324,9 +324,9 @@
     "semantic_hash": ""
   },
   "src/screens/HomeScreen.jsx": {
-    "mtime": 1795070138.390922,
-    "seen": 1795070156.9906905,
-    "ast_hash": "cdf1592a0b0a920da974da4c18ac9c8e",
+    "mtime": 1796905488.6835802,
+    "seen": 1796905593.4643319,
+    "ast_hash": "9198e0888521f430103b7a21f4e90ce9",
     "semantic_hash": ""
   },
   "src/screens/MessageScreen.tsx": {
@@ -384,9 +384,9 @@
     "semantic_hash": ""
   },
   "src/screens/WishlistScreen.jsx": {
-    "mtime": 1793271129.9424431,
-    "seen": 1793271168.7122889,
-    "ast_hash": "e06c2397bc925a9e8d59e5c1e1f427fa",
+    "mtime": 1796905488.6888587,
+    "seen": 1796905593.4643319,
+    "ast_hash": "d81fb6be7f47e1d725fb7dbc08a99daf",
     "semantic_hash": ""
   },
   "src/screens/authScreen/LoginScreen.jsx": {
@@ -600,9 +600,9 @@
     "semantic_hash": ""
   },
   "__tests__/Api.test.js": {
-    "mtime": 1796205109.8320444,
-    "seen": 1796205135.7033746,
-    "ast_hash": "fdfee68320f47db1d62a1d4c8bdfc5f9",
+    "mtime": 1796909646.1373131,
+    "seen": 1796909664.526316,
+    "ast_hash": "413f87db2c29d68abdfed24c61f62255",
     "semantic_hash": ""
   },
   "src/redux/store.js": {
@@ -636,9 +636,9 @@
     "semantic_hash": ""
   },
   "src/redux/api.js": {
-    "mtime": 1796205074.9354224,
-    "seen": 1796205135.7033746,
-    "ast_hash": "9f11edd4c246e907e85ea76e34556f45",
+    "mtime": 1796910038.3722036,
+    "seen": 1796910057.477186,
+    "ast_hash": "31d870aca546fa196fb07da0d14f0775",
     "semantic_hash": ""
   },
   "src/redux/README.md": {
@@ -654,15 +654,15 @@
     "semantic_hash": ""
   },
   "__tests__/LocationFields.test.jsx": {
-    "mtime": 1796205075.939665,
-    "seen": 1796205135.7033746,
-    "ast_hash": "432cf8cbc3737a5b4a46aaa4847e3b16",
+    "mtime": 1796910038.8138938,
+    "seen": 1796910057.477186,
+    "ast_hash": "c54f1c5238530cdae76e7164660fba99",
     "semantic_hash": ""
   },
   "src/components/LocationFields.jsx": {
-    "mtime": 1796205075.9336755,
-    "seen": 1796205135.7033746,
-    "ast_hash": "210b7c4a7b2fb0cdf43c225ea981d830",
+    "mtime": 1796910038.599643,
+    "seen": 1796910057.477186,
+    "ast_hash": "e213851170625a34dce6606ad79c8553",
     "semantic_hash": ""
   },
   "__tests__/Banner.test.jsx": {
@@ -714,9 +714,9 @@
     "semantic_hash": ""
   },
   "__tests__/HomeLayout.test.jsx": {
-    "mtime": 1796122815.3069258,
-    "seen": 1796122861.2849262,
-    "ast_hash": "d48493f635048d241831620c489cb50b",
+    "mtime": 1796905488.6691952,
+    "seen": 1796905593.4643319,
+    "ast_hash": "25f596d36bf1334d5fcc52b720d1054a",
     "semantic_hash": ""
   },
   "__tests__/PartsServices.test.jsx": {
@@ -738,9 +738,9 @@
     "semantic_hash": ""
   },
   "src/screens/VendorSetup.jsx": {
-    "mtime": 1796552272.4411097,
-    "seen": 1796552351.595672,
-    "ast_hash": "cee4d8b7bfdde55ad19963104f74db4a",
+    "mtime": 1796908968.4834046,
+    "seen": 1796908980.7274864,
+    "ast_hash": "193cc277e6efb70b8eda1f3a18ca7ef2",
     "semantic_hash": ""
   },
   "src/assets/images/home-automotive-hero.jpg": {

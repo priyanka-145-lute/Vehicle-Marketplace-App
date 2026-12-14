@@ -1,21 +1,35 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View} from 'react-native';
+import {ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Icon from 'react-native-vector-icons/Ionicons';
 import NetworkVehicleImage from '../components/NetworkVehicleImage';
 import LocationFields from '../components/LocationFields';
+import {BASE_URL, useDeleteGalleryImageMutation, useGetBusinessProfileQuery, useGetMyGalleryQuery, useSaveBusinessDetailsMutation, useSaveGalleryMutation} from '../redux/api';
 import {useThemeStyles} from '../theme/colors';
 
 const EMPTY_SERVICE = {name: '', description: '', image: ''};
-const EMPTY_BUSINESS = {name: '', address: '', city: '', area: '', mapLink: '', shortDescription: '', longDescription: '', image: ''};
+const EMPTY_BUSINESS = {name: '', address: '', city: '', area: '', district: '', mapLink: '', shortDescription: '', longDescription: '', image: ''};
 const SECTIONS = {
   VendorBusinessDetails: {title: 'Business Details', icon: 'storefront-outline', empty: EMPTY_BUSINESS},
   VendorServices: {title: 'Services', icon: 'construct-outline', empty: []},
   VendorImages: {title: 'Images', icon: 'images-outline', empty: []},
 };
+const SETUP_OPTIONS = [
+  {name: 'VendorBusinessProfile', title: 'Business Profile', icon: 'person-outline'},
+  ...Object.entries(SECTIONS).map(([name, {title, icon}]) => ({name, title: `Add ${title}`, icon})),
+];
 const MAX_IMAGES = 10;
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const isTextRecord = (record, template) => record && Object.keys(template).every(key => typeof record[key] === 'string');
+const isRemoteImage = uri => /^https?:\/\//i.test(uri);
+const galleryImageUrl = path => isRemoteImage(path) ? path : `${BASE_URL.replace(/\/api\/$/, '/')}${path.replace(/^\/+/, '')}`;
+
+function imageUpload(uri) {
+  const name = uri.split('/').pop();
+  const extension = name.match(/\.(jpe?g|png|webp)$/i)?.[1].toLowerCase();
+  const type = extension ? `image/${extension === 'jpg' ? 'jpeg' : extension}` : 'application/octet-stream';
+  return {uri, name, type};
+}
 
 async function selectImages(limit) {
   const {pick, keepLocalCopy} = require('@react-native-documents/picker');
@@ -41,6 +55,9 @@ async function selectImages(limit) {
 
 export default function VendorSetup({route, navigation, accountId, Page, Button}) {
   const {colors, styles} = useThemeStyles(createStyles);
+  const [saveBusinessDetails] = useSaveBusinessDetailsMutation();
+  const [saveGallery] = useSaveGalleryMutation();
+  const [deleteGalleryImage] = useDeleteGalleryImageMutation();
   const section = SECTIONS[route.name];
   const storageKey = section && accountId ? `vehicle-vendor-setup:${accountId}:${route.name}` : null;
   const [data, setData] = useState(undefined);
@@ -52,6 +69,15 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
   const working = useRef(false);
   const isImages = route.name === 'VendorImages';
   const isServices = route.name === 'VendorServices';
+  const galleryProfile = useGetBusinessProfileQuery(undefined, {
+    skip: !isImages || !accountId,
+    refetchOnMountOrArgChange: true,
+  });
+  const gallery = useGetMyGalleryQuery(undefined, {skip: !isImages || !accountId, refetchOnMountOrArgChange: true});
+  const uploadedImages = (gallery.currentData?.data ?? [])
+    .filter(item => typeof item?.imagePath === 'string' && item.imagePath.trim())
+    .map(item => ({uri: galleryImageUrl(item.imagePath.trim()), id: item.galleryID}));
+  const galleryImages = isImages && data ? [...uploadedImages, ...data.map(uri => ({uri}))] : [];
 
   useEffect(() => {
     if (!storageKey) {return;}
@@ -59,13 +85,13 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
     AsyncStorage.getItem(storageKey).then(raw => {
       let value = raw === null ? section.empty : JSON.parse(raw);
       if (!isImages && !isServices && value && typeof value === 'object' && !Array.isArray(value)) {
-        value = {address: '', city: '', area: '', mapLink: '', ...value};
+        value = {district: '', address: '', city: '', area: '', mapLink: '', ...value};
       }
       const valid = isImages ? Array.isArray(value) && value.every(uri => typeof uri === 'string')
         : isServices ? Array.isArray(value) && value.every(row => isTextRecord(row, EMPTY_SERVICE))
         : isTextRecord(value, EMPTY_BUSINESS);
       if (!valid) {throw new Error('Invalid vendor setup');}
-      if (active) {setData(value);}
+      if (active) {setData(isImages ? value.filter(uri => !isRemoteImage(uri)) : value);}
     }).catch(() => {if (active) {setLoadFailed(true);}});
     return () => {active = false;};
   }, [storageKey, section, isImages, isServices, retry]);
@@ -76,7 +102,7 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
     setBusy(true);
     setError('');
     try {await action();} catch (failure) {
-      if (failure?.code !== 'OPERATION_CANCELED') {setError(failureMessage || failure.message || 'Please try again.');}
+      if (failure?.code !== 'OPERATION_CANCELED') {setError(failureMessage || failure?.data?.message || failure?.message || 'Please try again.');}
     } finally {
       working.current = false;
       setBusy(false);
@@ -103,6 +129,7 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
     </TouchableOpacity>
   );
   const image = (uri, style) => <NetworkVehicleImage uri={uri} fallbackUri={uri} style={style} />;
+  const updateBanner = uri => setData(current => ({...current, image: uri}));
   const imageField = (uri, label, update) => (
     <View style={styles.field}>
       {uri ? image(uri, styles.banner) : null}
@@ -116,15 +143,83 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
     const row = {name, description: service.description.trim(), image: service.image};
     save(service.index === data.length ? [...data, row] : data.map((item, index) => index === service.index ? row : item), () => setService(null));
   };
+  const saveImages = () => {
+    if (!data.length) {save(data, navigation.goBack); return;}
+    const profileId = galleryProfile.currentData?.data[0]?.BusinessProfileID;
+    if (!profileId) {setError('A business profile is required to upload gallery images.'); return;}
+
+    run(async () => {
+      const body = new FormData();
+      for (const uri of data) {body.append('Images', imageUpload(uri));}
+      body.append('BusinessProfileID', String(profileId));
+      const response = await saveGallery(body).unwrap();
+      if (response?.status !== true) {
+        throw new Error(response?.message || 'Could not upload gallery images.');
+      }
+      setData([]);
+      await AsyncStorage.setItem(storageKey, '[]');
+      navigation.goBack();
+    });
+  };
+  const removeGalleryImage = ({id, uri}) => {
+    if (!isRemoteImage(uri)) {
+      setData(current => current.filter(item => item !== uri));
+      return;
+    }
+    Alert.alert('Delete image?', 'This will remove the image from your business gallery.', [
+      {text: 'Cancel', style: 'cancel'},
+      {text: 'Delete', style: 'destructive', onPress: () => run(async () => {
+        await deleteGalleryImage(id).unwrap();
+      })},
+    ]);
+  };
+  const saveBusiness = () => {
+    const {image: banner, locationDetails} = data;
+    const next = {
+      ...data, name: data.name.trim(), address: data.address.trim(),
+      city: data.city.trim(), area: data.area.trim(), district: data.district.trim(),
+      mapLink: data.mapLink.trim(), shortDescription: data.shortDescription.trim(),
+      longDescription: data.longDescription.trim(),
+    };
+    if (!next.name) {setError('Enter a business name.'); return;}
+    if (next.mapLink && !/^https?:\/\/[^\s/?#]+(?:[/?#][^\s]*)?$/i.test(next.mapLink)) {
+      setError('Enter a valid map link starting with https:// or http://.');
+      return;
+    }
+    const pincode = locationDetails?.pincode?.trim() || '';
+    if (!next.address || !next.city || !next.district || !/^\d{6}$/.test(pincode)) {
+      setError('Enter the address and district, then select a city and area with a valid pincode.');
+      return;
+    }
+
+    run(async () => {
+      const body = new FormData();
+      const fields = {
+        BusinessName: next.name, BusinessAddress: next.address, MapLink: next.mapLink,
+        City: next.city, District: next.district, Pincode: pincode,
+        ShortDescription: next.shortDescription, LongDescription: next.longDescription,
+      };
+      for (const [key, value] of Object.entries(fields)) {body.append(key, value);}
+      if (banner) {body.append('BannerFile', imageUpload(banner));}
+      const response = await saveBusinessDetails(body).unwrap();
+      const result = response?.data?.[0];
+      if (response?.success !== true || (result?.Status != null && result.Status !== 1)) {
+        throw new Error(result?.Message || (response?.success === false ? response.message : '') || 'Could not save business details.');
+      }
+      await AsyncStorage.setItem(storageKey, JSON.stringify(next));
+      setData(next);
+      navigation.goBack();
+    });
+  };
 
   return <Page title={section?.title || 'Business Setup'} navigation={navigation}>
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {!section ? <>
           <View style={styles.card}>
-            {Object.entries(SECTIONS).map(([name, item]) => <TouchableOpacity key={name} accessibilityRole="button" accessibilityLabel={`Add ${item.title}`} onPress={() => navigation.navigate(name)} style={styles.menuRow}>
-              <View style={styles.menuIcon}><Icon name={item.icon} size={22} color={colors.text} /></View>
-              <Text style={[styles.label, styles.flex]}>Add {item.title}</Text>
+            {SETUP_OPTIONS.map(({name, title, icon}) => <TouchableOpacity key={name} accessibilityRole="button" accessibilityLabel={title} onPress={() => navigation.navigate(name)} style={styles.menuRow}>
+              <View style={styles.menuIcon}><Icon name={icon} size={22} color={colors.text} /></View>
+              <Text style={[styles.label, styles.flex]}>{title}</Text>
               <Icon name="chevron-forward" size={18} color={colors.textMuted} />
             </TouchableOpacity>)}
           </View>
@@ -135,17 +230,25 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
             <Button title="Try Again" onPress={() => {setLoadFailed(false); setRetry(value => value + 1);}} />
           </> : data === undefined ? <ActivityIndicator accessibilityLabel={`Loading ${section.title.toLowerCase()}`} color="#ef4444" />
           : isImages ? <>
-            {!data.length && <Text style={styles.note}>No images added yet.</Text>}
+            {gallery.isFetching && <ActivityIndicator accessibilityLabel="Loading gallery" color="#ef4444" />}
+            {gallery.isError ? <>
+              <Text accessibilityRole="alert" style={styles.error}>Could not load your gallery images.</Text>
+              <Button title="Retry Gallery" onPress={gallery.refetch} />
+            </> : !gallery.isFetching && !galleryImages.length && <Text style={styles.note}>No images added yet.</Text>}
             <View style={styles.grid}>
-              {data.map((uri, index) => <View key={uri} style={styles.tile}>
+              {galleryImages.map(({uri, id}, index) => <View key={id > 0 ? `gallery:${id}` : uri} style={styles.tile}>
                 {image(uri, styles.tileImage)}
-                <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Remove image ${index + 1}`} disabled={busy} onPress={() => setData(current => current.filter(item => item !== uri))} style={styles.removeImage}>
+                {(id > 0 || !isRemoteImage(uri)) && <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Remove image ${index + 1}`} disabled={busy || (id > 0 && (gallery.isFetching || gallery.isError))} onPress={() => removeGalleryImage({id, uri})} style={styles.removeImage}>
                   <Icon name="close" size={17} color="#b91c1c" />
-                </TouchableOpacity>
+                </TouchableOpacity>}
               </View>)}
             </View>
-            {outline('Add image', 'add-outline', () => addImages(MAX_IMAGES - data.length, images => setData(current => [...current, ...images])), busy || data.length >= MAX_IMAGES)}
-            <Button title="Save Images" disabled={busy} onPress={() => save(data, navigation.goBack)} />
+            {outline('Add image', 'add-outline', () => addImages(MAX_IMAGES - galleryImages.length, images => setData(current => [...current, ...images])), busy || gallery.isFetching || gallery.isError || galleryImages.length >= MAX_IMAGES)}
+            {galleryProfile.isError && <>
+              <Text accessibilityRole="alert" style={styles.error}>Could not load your business profile.</Text>
+              <Button title="Try Again" onPress={galleryProfile.refetch} />
+            </>}
+            <Button title="Save Images" disabled={busy || gallery.isFetching || gallery.isError || galleryProfile.isFetching || galleryProfile.isError} onPress={saveImages} />
           </> : isServices ? <>
             {!data.length && !service && <Text style={styles.note}>No services added yet.</Text>}
             {data.map((item, index) => <View key={index} style={[styles.card, styles.serviceRow]}>
@@ -163,22 +266,28 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
             </View> : outline('Add service', 'add-outline', () => {setError(''); setService({...EMPTY_SERVICE, index: data.length});})}
           </> : <>
             <View style={[styles.card, styles.form]}>
-              {imageField(data.image, 'banner image', uri => setData(current => ({...current, image: uri})))}
+              {data.image ? <View>
+                {image(data.image, styles.banner)}
+                <View style={styles.bannerActions}>
+                  <TouchableOpacity accessibilityRole="button" accessibilityLabel="Change banner image" disabled={busy} onPress={() => addImages(1, ([uri]) => updateBanner(uri))} style={[styles.iconButton, styles.bannerAction]}>
+                    <Icon name="create-outline" size={22} color="#222" />
+                  </TouchableOpacity>
+                  <TouchableOpacity accessibilityRole="button" accessibilityLabel="Remove banner image" disabled={busy} onPress={() => updateBanner('')} style={[styles.iconButton, styles.bannerAction]}>
+                    <Icon name="trash-outline" size={22} color="#b91c1c" />
+                  </TouchableOpacity>
+                </View>
+              </View> : imageField('', 'banner image', updateBanner)}
               {field('Business name', data.name, name => setData(current => ({...current, name})), {maxLength: 80})}
               {field('Address', data.address, address => setData(current => ({...current, address})), {multiline: true, maxLength: 300})}
               {field('Map link', data.mapLink, mapLink => setData(current => ({...current, mapLink})), {placeholder: 'https://maps.google.com/...', keyboardType: 'url', autoCapitalize: 'none', autoCorrect: false, maxLength: 2048})}
               {!data.locationDetails?.cityId && (data.city || data.area) ? <Text style={styles.note}>Saved location: {[data.city, data.area].filter(Boolean).join(', ')}</Text> : null}
               <LocationFields cityAreaOnly value={data.locationDetails} disabled={busy} onChange={locationDetails => setData(current => ({...current, locationDetails, city: locationDetails.cityName || '', area: locationDetails.areaName || ''}))} />
+              {field('District', data.district, district => setData(current => ({...current, district})), {maxLength: 80})}
+              {data.locationDetails?.pincode ? <Text style={styles.note}>Pincode: {data.locationDetails.pincode}</Text> : null}
               {field('Short description', data.shortDescription, shortDescription => setData(current => ({...current, shortDescription})), {multiline: true, maxLength: 120})}
               {field('Long description', data.longDescription, longDescription => setData(current => ({...current, longDescription})), {multiline: true, maxLength: 1000})}
             </View>
-            <Button title="Save Business Details" disabled={busy} onPress={() => {
-              const name = data.name.trim();
-              if (!name) {setError('Enter a business name.'); return;}
-              const mapLink = data.mapLink.trim();
-              if (mapLink && !/^https?:\/\/[^\s/?#]+(?:[/?#][^\s]*)?$/i.test(mapLink)) {setError('Enter a valid map link starting with https:// or http://.'); return;}
-              save({...data, name, mapLink, address: data.address.trim(), city: data.city.trim(), area: data.area.trim(), shortDescription: data.shortDescription.trim(), longDescription: data.longDescription.trim()}, navigation.goBack);
-            }} />
+            <Button title="Save Business Details" disabled={busy} onPress={saveBusiness} />
           </>}
         {busy && <ActivityIndicator accessibilityLabel="Working" color="#ef4444" />}
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
@@ -207,6 +316,8 @@ const createStyles = colors => StyleSheet.create({
   tileImage: {width: '100%', height: '100%', resizeMode: 'cover'},
   removeImage: {position: 'absolute', top: 4, right: 4, width: 44, height: 44, borderRadius: 22, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center'},
   banner: {width: '100%', height: 190, borderRadius: 12, resizeMode: 'cover'},
+  bannerActions: {position: 'absolute', top: 8, right: 8, flexDirection: 'row', gap: 8},
+  bannerAction: {borderRadius: 22, backgroundColor: '#fff'},
   tallPicker: {minHeight: 132},
   serviceRow: {flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10},
   serviceImage: {width: 54, height: 54, borderRadius: 8},

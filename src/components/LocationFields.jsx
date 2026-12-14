@@ -42,15 +42,19 @@ const LocationFields = ({value = {}, onChange, disabled = false, cityAreaOnly = 
       const failed = query.isError || invalidRows || (response && (response.success !== true || !Array.isArray(response.data)));
       const rows = !failed && Array.isArray(response?.data) ? response.data : [];
       const isOpen = open === key && enabled && !disabled;
+      const loadingInCityDropdown = cityAreaOnly && key === 'city' && isOpen && query.isFetching;
+      const showLoader = enabled && query.isFetching && !(cityAreaOnly && key === 'area');
       const selected = typeof location[`${key}Name`] === 'string' ? location[`${key}Name`] : '';
       return <View key={key} style={styles.field}>
         <Text style={styles.label}>{label}</Text>
         <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Select ${label}`} accessibilityState={{expanded: isOpen, disabled: disabled || !enabled}} disabled={disabled || !enabled} onPress={() => setOpen(isOpen ? null : key)} style={[styles.input, (disabled || !enabled) && styles.disabled]}>
           <Text style={selected ? styles.text : styles.muted}>{selected || `Select ${label.toLowerCase()}`}</Text><Text style={styles.muted}>{isOpen ? '▴' : '▾'}</Text>
         </TouchableOpacity>
-        {enabled && query.isFetching ? <ActivityIndicator accessibilityLabel={`Loading ${label}`} color="#ef4444" /> : null}
+        {showLoader && !loadingInCityDropdown ? <ActivityIndicator accessibilityLabel={`Loading ${label}`} color="#ef4444" /> : null}
         {enabled && failed && !query.isFetching ? <View><Text accessibilityRole="alert" style={styles.error}>Could not load {label.toLowerCase()} options.</Text><TouchableOpacity accessibilityRole="button" accessibilityLabel={`Retry ${label}`} disabled={disabled} onPress={query.refetch} style={styles.option}><Text style={styles.retry}>Try Again</Text></TouchableOpacity></View> : null}
-        {isOpen && !query.isFetching && !failed ? <ScrollView style={styles.options} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+        {loadingInCityDropdown ? <View style={[styles.options, styles.option]}>
+          <ActivityIndicator accessibilityLabel="Loading City" color="#ef4444" />
+        </View> : isOpen && !query.isFetching && !failed ? <ScrollView style={styles.options} nestedScrollEnabled keyboardShouldPersistTaps="handled">
           {rows.length ? rows.map(item => <TouchableOpacity key={item[idKey]} accessibilityRole="button" accessibilityLabel={`${label}: ${item[nameKey]}`} accessibilityState={{selected: location[`${key}Id`] === item[idKey]}} onPress={() => select(key, item)} style={styles.option}><Text style={styles.text}>{item[nameKey]}</Text></TouchableOpacity>) : <Text style={styles.empty}>No {label.toLowerCase()} options available.</Text>}
         </ScrollView> : null}
       </View>;

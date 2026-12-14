@@ -3,7 +3,7 @@ import React, {useState} from 'react';
 import {act, create} from 'react-test-renderer';
 import {Text, TouchableOpacity} from 'react-native';
 import LocationFields from '../src/components/LocationFields';
-import {useGetAreasQuery, useGetCitiesQuery, useGetCountriesQuery, useGetStatesQuery} from '../src/redux/api';
+import {useGetAreasQuery, useGetBusinessCitiesQuery, useGetCitiesQuery, useGetCountriesQuery, useGetStatesQuery} from '../src/redux/api';
 
 jest.mock('@react-native-async-storage/async-storage', () => ({getItem: jest.fn()}));
 jest.mock('../src/redux/api', () => ({
@@ -20,11 +20,31 @@ beforeEach(() => {
 const button = (tree, label) => tree.root.findAllByType(TouchableOpacity).find(node => node.props.accessibilityLabel === label);
 const press = async (tree, label) => {await act(async () => button(tree, label).props.onPress());};
 let selected;
-const Form = ({initial = {}}) => {
+const Form = ({initial = {}, cityAreaOnly}) => {
   const [value, setValue] = useState(initial);
   selected = value;
-  return <LocationFields value={value} onChange={setValue} />;
+  return <LocationFields value={value} onChange={setValue} cityAreaOnly={cityAreaOnly} />;
 };
+test('Business Details opens City while loading and fetches Area without a spinner', async () => {
+  useGetBusinessCitiesQuery.mockReturnValue({isFetching: true});
+  useGetAreasQuery.mockReturnValue({isFetching: true});
+  let tree;
+  await act(async () => {tree = create(<Form cityAreaOnly />);});
+  await press(tree, 'Select City');
+  expect(button(tree, 'Select City').props.accessibilityState.expanded).toBe(true);
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Loading City'}).length).toBeGreaterThan(0);
+  useGetBusinessCitiesQuery.mockReturnValue(result([{CityID: 1, CityName: 'Nagpur'}]));
+  await act(async () => tree.update(<Form cityAreaOnly />));
+  await press(tree, 'City: Nagpur');
+  expect(useGetAreasQuery).toHaveBeenLastCalledWith(1, {skip: false});
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Loading Area'})).toHaveLength(0);
+  await press(tree, 'Select Area');
+  useGetAreasQuery.mockReturnValue(result([{AreaID: 10, AreaName: 'Ayodhya Nagar', Pincode: '440024'}]));
+  await act(async () => tree.update(<Form cityAreaOnly />));
+  await press(tree, 'Area: Ayodhya Nagar');
+  expect(selected).toMatchObject({cityId: 1, areaId: 10, pincode: '440024'});
+  await act(async () => tree.unmount());
+});
 test('loads children only after selecting their parent and saves the API IDs and pincode', async () => {
   let tree;
   await act(async () => {tree = create(<Form />);});
