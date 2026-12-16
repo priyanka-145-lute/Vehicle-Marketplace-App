@@ -15,6 +15,16 @@ jest.mock('../src/components/SearchBar', () => 'SearchBar');
 const mockNavigate = jest.fn();
 jest.mock('@react-navigation/native', () => ({useNavigation: () => ({navigate: mockNavigate})}));
 
+test.each([['2wheeler', 3000], ['4wheeler', 3001], ['other', 3002]])('vehicle category %s forwards the exact backend ID', async (type, VEHICLETYPEID) => {
+  const item = {type, VEHICLETYPEID, title: type, subtitle: 'Backend category', image: 'https://example.com/category.png'};
+  let tree;
+  await act(async () => {tree = create(<CategoryCard item={item} />);});
+  expect(tree.root.findByType(Image).props.source).toEqual({uri: item.image});
+  await act(async () => tree.root.findByType(TouchableOpacity).props.onPress());
+  expect(mockNavigate).toHaveBeenLastCalledWith('VehicleScreen', {vehicleType: type, VEHICLETYPEID});
+  await act(async () => tree.unmount());
+});
+
 test.each(categoryData.filter(item => item.type === 'services'))('$title opens services and keeps View Details linked to the selected shop', async category => {
   jest.useFakeTimers();
   mockNavigate.mockClear();

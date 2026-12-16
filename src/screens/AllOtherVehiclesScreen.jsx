@@ -14,7 +14,7 @@ import LatestVehiclesStatus from '../components/LatestVehiclesStatus';
 const AllOtherVehiclesScreen = ({navigation, route}) => {
   const {colors, styles} = useThemeStyles(createStyles);
   const latestOnly = route?.params?.latestOnly === true;
-  const latest = useVehicleListings(true, latestOnly ? undefined : 'other');
+  const latest = useVehicleListings(true, latestOnly ? undefined : 'other', latestOnly ? undefined : route?.params?.VEHICLETYPEID);
   const source = latest.vehicles.filter(item => item.vehicleType === 'other');
 
   const [search, setSearch] = useState(''); const [filterVisible, setFilterVisible] = useState(false); const [filters, setFilters] = useState(OTHER_FILTER_DEFAULTS);

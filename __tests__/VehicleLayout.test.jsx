@@ -58,3 +58,12 @@ test.each([
   await act(async () => tree.unmount());
   jest.useRealTimers();
 });
+
+test.each([['2wheeler', 'AllTwoWheelers'], ['4wheeler', 'AllFourWheelers'], ['other', 'AllOtherVehicles']])('passes the category API ID from %s to View All', async (vehicleType, destination) => {
+  useRoute.mockReturnValue({params: {vehicleType, VEHICLETYPEID: 3000}});
+  let tree;
+  await act(async () => {tree = create(<VehicleScreen />);});
+  tree.root.findAllByType('SectionHeader').find(node => node.props.title === 'All Vehicles').props.onViewAll();
+  expect(mockNavigate).toHaveBeenLastCalledWith(destination, {latestOnly: false, VEHICLETYPEID: 3000});
+  await act(async () => tree.unmount());
+});

@@ -50,6 +50,15 @@ test.each([[AllTwoWheelersScreen, '2wheeler', 2000], [AllFourWheelersScreen, '4w
   await act(async () => tree.unmount());
 });
 
+test.each([[AllTwoWheelersScreen, 3000], [AllFourWheelersScreen, 3001], [AllOtherVehiclesScreen, 3002]])('View All preserves the selected backend vehicle type ID', async (Screen, VEHICLETYPEID) => {
+  const page = {vehicles: [], hasMore: false};
+  useGetVehiclesByTypeQuery.mockReturnValue({currentData: page});
+  let tree;
+  await act(async () => {tree = create(<Screen navigation={{navigate: jest.fn()}} route={{params: {latestOnly: false, VEHICLETYPEID}}} />);});
+  expect(useGetVehiclesByTypeQuery).toHaveBeenLastCalledWith({page: 1, typeId: VEHICLETYPEID}, {skip: false});
+  await act(async () => tree.unmount());
+});
+
 test('changing vehicle type resets pagination and never displays the previous type rows', async () => {
   const first = {vehicles: [listings[0]], hasMore: true};
   const next = {vehicles: [listings[1]], hasMore: false};

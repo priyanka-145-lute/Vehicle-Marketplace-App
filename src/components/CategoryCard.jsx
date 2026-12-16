@@ -24,10 +24,6 @@ const CategoryCard = ({ item }) => {
       accessibilityRole="button"
       accessibilityLabel={item.title}
      onPress={() => {
-       if (item.type === 'other') {
-         navigation.navigate('VehicleScreen', {vehicleType: 'other'});
-         return;
-       }
        if (item.type === '2wheeler-parts' || item.type === '4wheeler-parts') {
          navigation.navigate('Parts', {partType: item.type});
          return;
@@ -36,7 +32,7 @@ const CategoryCard = ({ item }) => {
          navigation.navigate('Services', {serviceTitle: item.title});
          return;
        }
-       navigation.navigate('VehicleScreen', {vehicleType: item.type});
+       navigation.navigate('VehicleScreen', {vehicleType: item.type, ...(item.VEHICLETYPEID != null ? {VEHICLETYPEID: item.VEHICLETYPEID} : {})});
      }}
       style={styles.container}
     >

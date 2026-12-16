@@ -6,6 +6,20 @@ import {setSession} from '../src/redux/authSlice';
 
 const originalFetch = global.fetch;
 
+test('Home vehicle categories use the exact GET endpoint, current token and backend fields without parameters', async () => {
+  const payload = {success: true, message: 'Data retrieved successfully', data: [{VEHICLETYPEID: 2000, VEHICLETYPECODE: 'VT2002', VEHICLETYPENAME: 'Two-Wheeler', DESCRIPTION: 'Motorcycles and scooters', ICONPATH: 'https://example.com/bike.jpeg'}]};
+  global.fetch = jest.fn(async () => new global.Response(JSON.stringify(payload), {status: 200, headers: {'Content-Type': 'application/json'}}));
+  store.dispatch(setSession({accessToken: 'categories-session-token'}));
+  const request = store.dispatch(api.endpoints.getHomeVehicleCategories.initiate());
+  await expect(request.unwrap()).resolves.toEqual(payload);
+  const sent = global.fetch.mock.calls[0][0];
+  expect(sent.url).toBe(`${BASE_URL}Master/VehicalCategory`);
+  expect(sent.method).toBe('GET');
+  expect(sent.headers.get('Authorization')).toBe('Bearer categories-session-token');
+  expect(await sent.clone().text()).toBe('');
+  request.unsubscribe();
+});
+
 test('vehicle details posts exact ListingId with the saved token and maps the detail response gallery', async () => {
   const payload = {success: true, data: {listingId: 11, listingTitle: 'Backend car', vehicleTypeName: 'Four-Wheeler', price: 510000, registrationYear: 2017, images: [{imagePath: '/Images/second.jpeg', isPrimary: false}, {imagePath: '/Images/primary.jpeg', isPrimary: true}], dealer: {dealerName: 'Test Dealer', mobileNo: '9000000000', isVerified: true}, features: [], similarVehicles: []}};
   global.fetch = jest.fn(async () => new global.Response(JSON.stringify(payload), {status: 200, headers: {'Content-Type': 'application/json'}}));

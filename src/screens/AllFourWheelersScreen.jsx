@@ -14,7 +14,7 @@ import LatestVehiclesStatus from '../components/LatestVehiclesStatus';
 const AllFourWheelersScreen = ({navigation, route}) => {
   const {colors, styles} = useThemeStyles(createStyles);
   const latestOnly = route?.params?.latestOnly === true;
-  const latest = useVehicleListings(true, latestOnly ? undefined : '4wheeler');
+  const latest = useVehicleListings(true, latestOnly ? undefined : '4wheeler', latestOnly ? undefined : route?.params?.VEHICLETYPEID);
   const source = latest.vehicles.filter(item => item.vehicleType === '4wheeler');
 
   const [search, setSearch] = useState('');

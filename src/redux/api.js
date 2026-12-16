@@ -115,6 +115,12 @@ export const api = createApi({
     getVehicleTypes: builder.query({
       query: () => 'Master/VehicalType',
     }),
+    getHomeVehicleCategories: builder.query({
+      query: () => ({
+        url: 'Master/VehicalCategory', method: 'GET', timeout: 15000,
+        validateStatus: (response, body) => response.ok && body?.success === true && Array.isArray(body.data),
+      }),
+    }),
     getBrands: builder.query({
       query: () => 'Master/Brand',
     }),
@@ -229,6 +235,7 @@ export const {useGetVehiclesByTypeQuery} = api;
 export const {useGetVehicleDetailsQuery} = api;
 export const {useGetBrandsQuery} = api;
 export const {useGetVehicleTypesQuery} = api;
+export const {useGetHomeVehicleCategoriesQuery} = api;
 export const {useGetVehicleCategoriesQuery} = api;
 export const {useGetUserAddressesQuery} = api;
 export const {useGetProfileQuery} = api;

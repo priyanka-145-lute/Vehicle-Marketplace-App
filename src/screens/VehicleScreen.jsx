@@ -35,7 +35,7 @@ const VehicleScreen = () => {
 
   const route = useRoute();
   const navigation = useNavigation();
-  const {vehicleType} = route.params;
+  const {vehicleType, VEHICLETYPEID} = route.params;
 
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [featuredIndex, setFeaturedIndex] = useState(0);
@@ -45,7 +45,7 @@ const VehicleScreen = () => {
   const [controlsHeight, setControlsHeight] = useState(0);
   const cardHeight = Math.max(110, Math.floor((viewportHeight - headerHeight - controlsHeight - 16) / 3));
 
-  const allVehicles = useVehicleListings(true, vehicleType);
+  const allVehicles = useVehicleListings(true, vehicleType, VEHICLETYPEID);
   const vehicles = allVehicles.vehicles.filter(item => item.vehicleType === vehicleType).map(item => ({...item, price: '₹ ' + item.price.toLocaleString('en-IN')}));
   const categories = ['All', ...new Set(vehicles.map(item => item.category).filter(Boolean))];
   const filteredData = selectedCategory === 'All' ? vehicles : vehicles.filter(item => item.category === selectedCategory);
@@ -153,11 +153,11 @@ const VehicleScreen = () => {
           title="All Vehicles"
           onViewAll={() => {
             if (vehicleType === '2wheeler') {
-              navigation.navigate('AllTwoWheelers', {latestOnly: false});
+              navigation.navigate('AllTwoWheelers', {latestOnly: false, ...(VEHICLETYPEID != null ? {VEHICLETYPEID} : {})});
             } else if (vehicleType === '4wheeler') {
-              navigation.navigate('AllFourWheelers', {latestOnly: false});
+              navigation.navigate('AllFourWheelers', {latestOnly: false, ...(VEHICLETYPEID != null ? {VEHICLETYPEID} : {})});
             } else if (vehicleType === 'other') {
-              navigation.navigate('AllOtherVehicles', {latestOnly: false});
+              navigation.navigate('AllOtherVehicles', {latestOnly: false, ...(VEHICLETYPEID != null ? {VEHICLETYPEID} : {})});
             } else {
               console.log('View all vehicles');
             }

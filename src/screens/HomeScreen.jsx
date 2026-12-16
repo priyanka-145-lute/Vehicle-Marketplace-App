@@ -1,6 +1,7 @@
 import {useThemeStyles} from '../theme/colors';
 import React, {useContext, useMemo, useState} from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Linking,
   SafeAreaView,
@@ -8,6 +9,7 @@ import {
   FlatList,
   StyleSheet,
   Text,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -18,10 +20,13 @@ import BannerSlider from '../components/BannerSlider';
 import CategoryCard from '../components/CategoryCard';
 
 import {categoryData} from '../data/dummyData';
+import {getVehicleType} from '../data/latestVehicles';
+import {useGetHomeVehicleCategoriesQuery} from '../redux/api';
 import {AccountLogoutContext} from './AccountScreens';
 import {useTheme} from '../context/ThemeContext';
 
 const SAVED_SEARCHES_KEY = 'vehicle-saved-searches';
+const serviceCategories = categoryData.filter(item => item.type === 'services');
 
 const HomeScreen = ({navigation}) => {
   const {styles} = useThemeStyles(createStyles);
@@ -29,11 +34,22 @@ const HomeScreen = ({navigation}) => {
   const logout = useContext(AccountLogoutContext);
   const {isDark} = useTheme();
   const [search, setSearch] = useState('');
+  const {data, isLoading, isError, refetch} = useGetHomeVehicleCategoriesQuery();
+  const vehicleCategories = useMemo(() => data?.success === true && Array.isArray(data.data)
+    ? data.data.filter(item => item?.VEHICLETYPEID != null && getVehicleType(item.VEHICLETYPENAME)).map(item => ({
+      ...item,
+      id: `vehicle-category-${item.VEHICLETYPEID}`,
+      title: item.VEHICLETYPENAME,
+      subtitle: item.DESCRIPTION,
+      image: item.ICONPATH,
+      type: getVehicleType(item.VEHICLETYPENAME),
+    })) : [], [data]);
   const filteredCategories = useMemo(() => {
     const query = search.trim().toLowerCase();
-    if (!query) {return categoryData;}
-    return categoryData.filter(item => `${item.title} ${item.subtitle}`.toLowerCase().includes(query));
-  }, [search]);
+    const categories = [...vehicleCategories, ...serviceCategories];
+    if (!query) {return categories;}
+    return categories.filter(item => `${item.title} ${item.subtitle}`.toLowerCase().includes(query));
+  }, [search, vehicleCategories]);
   const saveSearch = async () => {
     const query = search.trim();
     if (!query) {return;}
@@ -77,6 +93,15 @@ const HomeScreen = ({navigation}) => {
           <Text style={[styles.sectionTitle, isDark && styles.textDark]}>
             Browse By Category
           </Text>
+
+          {isLoading ? <ActivityIndicator accessibilityLabel="Loading vehicle categories" color="#ef4444" style={styles.categoryStatus} /> : isError ? (
+            <View style={styles.categoryStatus}>
+              <Text style={styles.statusText}>Could not load vehicle categories.</Text>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Retry vehicle categories" onPress={refetch} style={styles.retryButton}>
+                <Text style={styles.statusText}>Try Again</Text>
+              </TouchableOpacity>
+            </View>
+          ) : !vehicleCategories.length ? <Text style={styles.categoryStatusText}>No vehicle categories found.</Text> : null}
 
           {/* Cards */}
           <FlatList
@@ -153,4 +178,8 @@ const createStyles = colors => StyleSheet.create({
   mainContainerDark: {backgroundColor: '#1f2937'},
   textDark: {color: '#f8fafc'},
   emptyText: {paddingVertical: 28, textAlign: 'center', color: colors.textMuted, fontSize: 14},
+  categoryStatus: {alignItems: 'center', padding: 8},
+  statusText: {color: colors.textMuted, fontSize: 14},
+  retryButton: {minHeight: 44, paddingHorizontal: 20, justifyContent: 'center'},
+  categoryStatusText: {padding: 8, textAlign: 'center', color: colors.textMuted, fontSize: 14},
 });

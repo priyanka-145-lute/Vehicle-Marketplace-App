@@ -2,13 +2,14 @@ import {useEffect, useRef, useState} from 'react';
 import {useGetLatestVehiclesQuery, useGetVehiclesByTypeQuery} from '../redux/api';
 import {VEHICLE_TYPE_IDS} from '../data/latestVehicles';
 
-export default function useVehicleListings(enabled = true, vehicleType) {
-  const scope = vehicleType || 'latest';
+export default function useVehicleListings(enabled = true, vehicleType, vehicleTypeId) {
+  const typeId = vehicleTypeId ?? VEHICLE_TYPE_IDS[vehicleType];
+  const scope = vehicleType ? `${vehicleType}:${typeId}` : 'latest';
   const [pagination, setPagination] = useState({scope, page: 1, vehicles: []});
   const {page, vehicles} = pagination.scope === scope ? pagination : {page: 1, vehicles: []};
   const advancing = useRef(null);
   const latest = useGetLatestVehiclesQuery(page, {skip: !enabled || Boolean(vehicleType)});
-  const byType = useGetVehiclesByTypeQuery({page, typeId: VEHICLE_TYPE_IDS[vehicleType]}, {skip: !enabled || !vehicleType});
+  const byType = useGetVehiclesByTypeQuery({page, typeId}, {skip: !enabled || !vehicleType});
   const {currentData, isFetching, isError, refetch} = vehicleType ? byType : latest;
   useEffect(() => {
     if (!enabled || !currentData) {return;}
