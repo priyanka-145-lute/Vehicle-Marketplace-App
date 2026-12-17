@@ -4,18 +4,18 @@ import {act, create} from 'react-test-renderer';
 import {ActivityIndicator, Text, TouchableOpacity} from 'react-native';
 import VehicleCategoryDropdown from '../src/components/VehicleCategoryDropdown';
 import FourWheelerFilterDrawer, {FOUR_WHEELER_FILTER_DEFAULTS} from '../src/components/FourWheelerFilterDrawer';
-import {useGetBrandsQuery, useGetVehicleCategoriesQuery, useGetVehicleTypesQuery} from '../src/redux/api';
+import {useGetBrandsByVehicleTypeQuery, useGetVehicleCategoriesQuery, useGetVehicleTypesQuery} from '../src/redux/api';
 
 jest.mock('@react-native-async-storage/async-storage', () => ({getItem: jest.fn()}));
 jest.mock('react-native-vector-icons/Ionicons', () => 'Icon');
-jest.mock('../src/redux/api', () => ({useGetVehicleCategoriesQuery: jest.fn(), useGetVehicleTypesQuery: jest.fn(), useGetBrandsQuery: jest.fn()}));
+jest.mock('../src/redux/api', () => ({useGetVehicleCategoriesQuery: jest.fn(), useGetVehicleTypesQuery: jest.fn(), useGetModelsByBrandQuery: jest.fn(() => ({currentData: {success: true, data: []}})), useGetBrandsByVehicleTypeQuery: jest.fn()}));
 const suv = {VehicleCategoryId: 2008, VEHICLETYPEID: 5678, VEHICLETYPENAME: 'Car', CATEGORYCODE: 'VC2005', CATEGORYNAME: 'SUV', DESCRIPTION: 'SUV', ICONPATH: 'suv.jpg', ParentCategoryID: 0, CategoryLevel: 1};
 const other = {...suv, VehicleCategoryId: 2010, VEHICLETYPEID: 99, CATEGORYNAME: 'Other type category'};
 beforeEach(() => {
   jest.clearAllMocks();
   useGetVehicleCategoriesQuery.mockReturnValue({currentData: {success: true, data: [suv, other]}});
   useGetVehicleTypesQuery.mockReturnValue({currentData: {success: true, data: [{VEHICLETYPEID: 5678, VEHICLETYPENAME: 'Car'}]}});
-  useGetBrandsQuery.mockReturnValue({currentData: {success: true, data: []}});
+  useGetBrandsByVehicleTypeQuery.mockReturnValue({currentData: {success: true, data: []}});
 });
 const button = (tree, label) => tree.root.findAllByType(TouchableOpacity).find(node => node.props.accessibilityLabel === label || node.findAllByType(Text).some(text => text.props.children === label));
 const press = async (tree, label) => {await act(async () => button(tree, label).props.onPress());};

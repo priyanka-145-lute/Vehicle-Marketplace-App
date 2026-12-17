@@ -91,11 +91,11 @@ const VehicleScreen = () => {
           title="New Vehicles"
           onViewAll={() => {
             if (vehicleType === '2wheeler') {
-              navigation.navigate('AllTwoWheelers', {latestOnly: true});
+              navigation.navigate('AllTwoWheelers', {latestOnly: true, ...(VEHICLETYPEID != null ? {VEHICLETYPEID} : {})});
             } else if (vehicleType === '4wheeler') {
-              navigation.navigate('AllFourWheelers', {latestOnly: true});
+              navigation.navigate('AllFourWheelers', {latestOnly: true, ...(VEHICLETYPEID != null ? {VEHICLETYPEID} : {})});
             } else if (vehicleType === 'other') {
-              navigation.navigate('AllOtherVehicles', {latestOnly: true});
+              navigation.navigate('AllOtherVehicles', {latestOnly: true, ...(VEHICLETYPEID != null ? {VEHICLETYPEID} : {})});
             } else {
               console.log('View all new');
             }

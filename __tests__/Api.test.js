@@ -20,6 +20,56 @@ test('Home vehicle categories use the exact GET endpoint, current token and back
   request.unsubscribe();
 });
 
+test('Home service vehicle types use the authenticated GET endpoint and preserve the new response fields', async () => {
+  const payload = {success: true, data: [{VEHICLETYPEID: 2000, VEHICLETYPENAME: 'Two-Wheeler', VEHICLETYPEICONPATH: 'https://example.com/service-bike.jpeg', DESCRIPTION: 'Two-wheel vehicle'}]};
+  global.fetch = jest.fn(async () => new global.Response(JSON.stringify(payload), {status: 200, headers: {'Content-Type': 'application/json'}}));
+  store.dispatch(setSession({accessToken: 'services-session-token'}));
+  const request = store.dispatch(api.endpoints.getServiceVehicleTypes.initiate());
+  await expect(request.unwrap()).resolves.toEqual(payload);
+  const sent = global.fetch.mock.calls[0][0];
+  expect(sent.url).toBe(`${BASE_URL}BusinessService/GetService`);
+  expect(sent.method).toBe('GET');
+  expect(sent.headers.get('Authorization')).toBe('Bearer services-session-token');
+  expect(await sent.clone().text()).toBe('');
+  request.unsubscribe();
+});
+
+test.each([{success: false, data: []}, {success: true, data: null}])('rejects invalid service vehicle type responses', async payload => {
+  global.fetch = jest.fn(async () => new global.Response(JSON.stringify(payload), {status: 200, headers: {'Content-Type': 'application/json'}}));
+  const request = store.dispatch(api.endpoints.getServiceVehicleTypes.initiate());
+  await expect(request.unwrap()).rejects.toMatchObject({status: 200});
+  request.unsubscribe();
+});
+
+test.each([2000, 2001, 2002])('business service listings POST the selected type and page as strings (%s)', async typeId => {
+  const first = {status: true, data: [{BusinessProfileID: 3, BusinessName: 'Car Wash', IsActive: true, ApprovalStatus: 'Approved'}]};
+  const second = {status: true, data: []};
+  global.fetch = jest.fn()
+    .mockImplementationOnce(async () => new global.Response(JSON.stringify(first), {status: 200, headers: {'Content-Type': 'application/json'}}))
+    .mockImplementation(async () => new global.Response(JSON.stringify(second), {status: 200, headers: {'Content-Type': 'application/json'}}));
+  store.dispatch(setSession({accessToken: 'business-list-session-token'}));
+  const endpoint = api.endpoints.getBusinessServicesByType;
+  const request = store.dispatch(endpoint.initiate(typeId));
+  expect(await request.unwrap()).toEqual({pages: [first], pageParams: [1]});
+  const sent = global.fetch.mock.calls[0][0];
+  expect(sent.url).toBe(`${BASE_URL}BusinessService/GetBusinessServiceById`);
+  expect(sent.method).toBe('POST');
+  expect(sent.headers.get('Authorization')).toBe('Bearer business-list-session-token');
+  expect(JSON.parse(await sent.clone().text())).toEqual({PageNumber: '1', vehicletypeid: String(typeId)});
+  const next = store.dispatch(endpoint.initiate(typeId, {direction: 'forward', subscribe: false}));
+  expect(await next.unwrap()).toEqual({pages: [first, second], pageParams: [1, 2]});
+  expect(JSON.parse(await global.fetch.mock.calls[1][0].clone().text())).toEqual({PageNumber: '2', vehicletypeid: String(typeId)});
+  expect(endpoint.select(typeId)(store.getState()).hasNextPage).toBe(false);
+  request.unsubscribe();
+});
+
+test('business service listings reject unsuccessful or malformed envelopes', async () => {
+  global.fetch = jest.fn(async () => new global.Response(JSON.stringify({status: false, data: []}), {status: 200, headers: {'Content-Type': 'application/json'}}));
+  const request = store.dispatch(api.endpoints.getBusinessServicesByType.initiate(2000));
+  await expect(request.unwrap()).rejects.toMatchObject({status: 200});
+  request.unsubscribe();
+});
+
 test('vehicle details posts exact ListingId with the saved token and maps the detail response gallery', async () => {
   const payload = {success: true, data: {listingId: 11, listingTitle: 'Backend car', vehicleTypeName: 'Four-Wheeler', price: 510000, registrationYear: 2017, images: [{imagePath: '/Images/second.jpeg', isPrimary: false}, {imagePath: '/Images/primary.jpeg', isPrimary: true}], dealer: {dealerName: 'Test Dealer', mobileNo: '9000000000', isVerified: true}, features: [], similarVehicles: []}};
   global.fetch = jest.fn(async () => new global.Response(JSON.stringify(payload), {status: 200, headers: {'Content-Type': 'application/json'}}));
@@ -103,6 +153,22 @@ test('registration posts the exact fields and protected requests use the saved t
   await vehicles.unwrap();
   expect(global.fetch.mock.calls[1][0].headers.get('Authorization')).toBe('Bearer test-access-token');
   vehicles.unsubscribe();
+});
+
+test('business registration posts the new endpoint and exact vehicle type array with the active token', async () => {
+  const body = {BusinessName: 'Test Garage', BusinessAddress: 'Main Road', Mobile: '9876543210', Email: 'vendor@example.com', OwnerName: 'Test Vendor', Servicesid: '2000', VehicleTypeIds: [2000, 2001, 2002], City: 'Nagpur', District: 'Nagpur', Pincode: '440027'};
+  const response = {success: true, data: [{Status: 1}]};
+  store.dispatch(setSession({accessToken: 'business-session-token'}));
+  global.fetch = jest.fn(async () => new global.Response(JSON.stringify(response), {status: 200, headers: {'Content-Type': 'application/json'}}));
+  const request = store.dispatch(api.endpoints.saveBusinessProfile.initiate(body));
+  await expect(request.unwrap()).resolves.toEqual(response);
+  const sent = global.fetch.mock.calls[0][0];
+  expect(sent.url).toBe(`${BASE_URL}BusinessService/SaveBusinessProfile`);
+  expect(sent.method).toBe('POST');
+  expect(sent.headers.get('Authorization')).toBe('Bearer business-session-token');
+  expect(sent.headers.get('Content-Type')).toContain('application/json');
+  expect(JSON.parse(await sent.clone().text())).toEqual(body);
+  request.reset();
 });
 
 test.each([
@@ -269,6 +335,53 @@ test('brand GET uses session authorization without adding request parameters or 
   expect(sent.method).toBe('GET');
   expect(await sent.clone().text()).toBe('');
   expect(sent.headers.get('Authorization')).toBe('Bearer current-brand-session-token');
+  request.unsubscribe();
+});
+
+test.each([2000, 2001, 2002, 5678])('brand by vehicle type uses exact query parameter and the session token for type %s', async typeId => {
+  const payload = {success: true, data: [{VehicleBrandId: 3210, VEHICLETYPEID: typeId, VEHICLETYPENAME: 'Vehicle type', BrandName: 'Test Brand', DisplayOrder: '1'}]};
+  global.fetch = jest.fn(async () => new global.Response(JSON.stringify(payload), {status: 200, headers: {'Content-Type': 'application/json'}}));
+  store.dispatch(setSession({accessToken: 'type-brand-session-token'}));
+  const request = store.dispatch(api.endpoints.getBrandsByVehicleType.initiate(typeId));
+  await expect(request.unwrap()).resolves.toEqual(payload);
+  const sent = global.fetch.mock.calls[0][0];
+  expect(sent.url).toBe(`${BASE_URL}Master/GetBrandVehicalType?Vehicaltype=${typeId}`);
+  expect(sent.method).toBe('GET');
+  expect(sent.headers.get('Authorization')).toBe('Bearer type-brand-session-token');
+  expect(await sent.clone().text()).toBe('');
+  request.unsubscribe();
+});
+
+test.each([2000, 2012])('model by brand uses the exact GET query parameter and authorization for brand %s', async brandId => {
+  const payload = {success: true, data: [{VEHICLEMODELID: 2008, VehicleBrandId: brandId, MODELNAME: 'Test Model', MODELCODE: 'VM2008'}]};
+  global.fetch = jest.fn(async () => new global.Response(JSON.stringify(payload), {status: 200, headers: {'Content-Type': 'application/json'}}));
+  store.dispatch(setSession({accessToken: 'model-session-token'}));
+  const request = store.dispatch(api.endpoints.getModelsByBrand.initiate(brandId));
+  await expect(request.unwrap()).resolves.toEqual(payload);
+  const sent = global.fetch.mock.calls[0][0];
+  expect(sent.url).toBe(`${BASE_URL}Master/GetModelBrandVehicalType?Brandid=${brandId}`);
+  expect(sent.method).toBe('GET');
+  expect(sent.headers.get('Authorization')).toBe('Bearer model-session-token');
+  expect(await sent.clone().text()).toBe('');
+  request.unsubscribe();
+});
+
+test('all vendors GET uses the documented endpoint and preserves vendor IDs and fields', async () => {
+  const payload = {success: true, message: 'Data retrieved successfully', data: [{VCODE: 1013, VFULL_NAME: 'Test Vendor (9000000001)', VMOBILE: '9000000001', VMAIL: 'vendor@example.com'}]};
+  global.fetch = jest.fn(async () => new global.Response(JSON.stringify(payload), {status: 200, headers: {'Content-Type': 'application/json'}}));
+  const request = store.dispatch(api.endpoints.getAllVendors.initiate());
+  await expect(request.unwrap()).resolves.toEqual(payload);
+  const sent = global.fetch.mock.calls[0][0];
+  expect(sent.url).toBe(`${BASE_URL}Master/GetAllVendor`);
+  expect(sent.method).toBe('GET');
+  expect(await sent.clone().text()).toBe('');
+  request.unsubscribe();
+});
+
+test('all vendors rejects failed backend responses', async () => {
+  global.fetch = jest.fn(async () => new global.Response(JSON.stringify({success: false, message: 'Vendor data not found'}), {status: 200, headers: {'Content-Type': 'application/json'}}));
+  const request = store.dispatch(api.endpoints.getAllVendors.initiate());
+  await expect(request.unwrap()).rejects.toMatchObject({status: 200});
   request.unsubscribe();
 });
 

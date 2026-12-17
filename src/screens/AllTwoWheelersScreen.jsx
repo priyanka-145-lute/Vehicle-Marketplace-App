@@ -61,7 +61,7 @@ const AllTwoWheelersScreen = ({navigation, route}) => {
 
       <FlatList data={filteredVehicles} keyExtractor={item => item.id} numColumns={2} renderItem={renderVehicle} columnWrapperStyle={styles.columns} contentContainerStyle={styles.list} showsVerticalScrollIndicator={false} ListFooterComponent={<LatestVehiclesStatus latest={latest} newVehicles={latestOnly} paginate />} ListEmptyComponent={!latest.isLoading && !latest.isError ? <LatestVehiclesStatus latest={latest} newVehicles={latestOnly} empty /> : null} />
 
-      <TwoWheelerFilterDrawer visible={filterVisible} filters={filters} onClose={() => setFilterVisible(false)} onApply={nextFilters => {setFilters(nextFilters); setFilterVisible(false);}} />
+      <TwoWheelerFilterDrawer vehicleTypeId={route?.params?.VEHICLETYPEID} visible={filterVisible} filters={filters} onClose={() => setFilterVisible(false)} onApply={nextFilters => {setFilters(nextFilters); setFilterVisible(false);}} />
     </SafeAreaView>
   );
 };

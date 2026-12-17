@@ -2,6 +2,7 @@ import React from 'react';
 import {ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View} from 'react-native';
 import {useGetVehicleTypesQuery} from '../redux/api';
 import {useThemeStyles} from '../theme/colors';
+import {getVehicleType} from '../data/latestVehicles';
 
 const VehicleTypeDropdown = ({category = 'Other', value, onChange, open, onOpenChange, enabled = true, disabled = false, compact = false, placeholder = 'Select vehicle type'}) => {
   const {styles} = useThemeStyles(createStyles);
@@ -9,9 +10,10 @@ const VehicleTypeDropdown = ({category = 'Other', value, onChange, open, onOpenC
   const invalidRows = Array.isArray(currentData?.data) && currentData.data.some(item => !item || !['number', 'string'].includes(typeof item.VEHICLETYPEID) || typeof item.VEHICLETYPENAME !== 'string');
   const failed = isError || invalidRows || (currentData && (currentData.success !== true || !Array.isArray(currentData.data)));
   const types = !failed && Array.isArray(currentData?.data) ? currentData.data.filter(item => {
-    if (category === '4 Wheeler') {return item.VEHICLETYPENAME === 'Car';}
-    if (category === '2 Wheeler') {return ['Bike', 'Scooter'].includes(item.VEHICLETYPENAME);}
-    return !['Car', 'Bike', 'Scooter'].includes(item.VEHICLETYPENAME);
+    const group = getVehicleType(item.VEHICLETYPENAME) || (['Bike', 'Scooter'].includes(item.VEHICLETYPENAME) ? '2wheeler' : 'other');
+    if (category === '4 Wheeler') {return group === '4wheeler';}
+    if (category === '2 Wheeler') {return group === '2wheeler';}
+    return group === 'other';
   }) : [];
   const select = item => {onChange(item); onOpenChange(false);};
 

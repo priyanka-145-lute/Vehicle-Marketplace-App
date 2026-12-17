@@ -39,7 +39,7 @@ const AllFourWheelersScreen = ({navigation, route}) => {
     <View style={styles.header}><TouchableOpacity style={styles.filterButton} onPress={() => setFilterVisible(true)}><Icon name="menu" size={25} color="#fff" /></TouchableOpacity><Text style={styles.heading}>Four Wheeler</Text><View style={styles.spacer} /></View>
     <View style={styles.search}><Icon name="search" size={20} color={colors.textMuted} /><TextInput value={search} onChangeText={setSearch} placeholder="Search cars..." placeholderTextColor={colors.textMuted} style={styles.searchInput} />{search ? <TouchableOpacity onPress={() => setSearch('')}><Icon name="close-circle" size={20} color={colors.textMuted} /></TouchableOpacity> : null}</View>
     <FlatList data={filteredCars} keyExtractor={item => item.id} numColumns={2} renderItem={renderCar} columnWrapperStyle={styles.columns} contentContainerStyle={styles.list} showsVerticalScrollIndicator={false} ListFooterComponent={<LatestVehiclesStatus latest={latest} newVehicles={latestOnly} paginate />} ListEmptyComponent={!latest.isLoading && !latest.isError ? <LatestVehiclesStatus latest={latest} newVehicles={latestOnly} empty /> : null} />
-    <FourWheelerFilterDrawer visible={filterVisible} filters={filters} onClose={() => setFilterVisible(false)} onApply={next => {setFilters(next); setFilterVisible(false);}} />
+    <FourWheelerFilterDrawer vehicleTypeId={route?.params?.VEHICLETYPEID} visible={filterVisible} filters={filters} onClose={() => setFilterVisible(false)} onApply={next => {setFilters(next); setFilterVisible(false);}} />
   </SafeAreaView>;
 };
 

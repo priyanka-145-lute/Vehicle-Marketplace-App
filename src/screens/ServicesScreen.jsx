@@ -1,25 +1,28 @@
 import {useThemeStyles} from '../theme/colors';
-import React, {useEffect, useRef, useState} from 'react';
-import {Dimensions, FlatList, Image, StyleSheet, Text, TouchableOpacity, View} from 'react-native';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {ActivityIndicator, Dimensions, FlatList, Image, StyleSheet, Text, TouchableOpacity, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/Ionicons';
 import SearchBar from '../components/SearchBar';
-import {serviceImages} from '../data/partsServiceImages';
+import {getVehicleType, VEHICLE_TYPE_IDS, vehicleImageUrl} from '../data/latestVehicles';
+import {useGetBusinessServicesByTypeInfiniteQuery} from '../redux/api';
 
 const {width} = Dimensions.get('window');
 
-const serviceShops = [
-  {id: '1', name: 'Gadi Dekho Auto Care', address: 'Baner Road, Pune', phone: '+91 98765 43210', email: 'baner@gadidekho.com', website: 'www.gadidekho.com', services: ['Washing', 'Servicing'], image: serviceImages.s1},
-  {id: '2', name: 'City Car Service', address: 'Wakad, Pune', phone: '+91 98765 43211', email: 'wakad@gadidekho.com', website: 'www.gadidekho.com', services: ['Washing', 'Servicing'], image: serviceImages.s2},
-  {id: '3', name: 'Premium Vehicle Care', address: 'Hinjewadi Phase 1, Pune', phone: '+91 98765 43212', email: 'hinjewadi@gadidekho.com', website: 'www.gadidekho.com', services: ['Washing', 'Servicing'], image: serviceImages.s3},
-  {id: '4', name: 'Express Auto Garage', address: 'Aundh, Pune', phone: '+91 98765 43213', email: 'aundh@gadidekho.com', website: 'www.gadidekho.com', services: ['Washing', 'Servicing'], image: serviceImages.s4},
-];
-
-const banners = [
-  {id: '1', image: serviceImages.s4, title: 'Complete Vehicle Care', subtitle: 'Washing, servicing and trusted support'},
-  {id: '2', image: serviceImages.s2, title: 'Professional Servicing', subtitle: 'Keep your vehicle running smoothly'},
-  {id: '3', image: serviceImages.s1, title: 'Premium Car Washing', subtitle: 'Clean care for every vehicle'},
-];
+const textValue = value => typeof value === 'string' ? value.trim() : '';
+const mapBusiness = item => ({
+  id: String(item.BusinessProfileID),
+  businessProfileId: item.BusinessProfileID,
+  name: textValue(item.BusinessName),
+  ownerName: textValue(item.OwnerName),
+  phone: textValue(item.Mobile),
+  email: textValue(item.Email),
+  address: [...new Set([item.BusinessAddress, item.City, item.District, item.State, item.Pincode].map(textValue).filter(Boolean))].join(', '),
+  services: [textValue(item.ServicesNAME)].filter(Boolean),
+  description: textValue(item.LongDescription) || textValue(item.ShortDescription),
+  mapLink: textValue(item.MapLink),
+  image: vehicleImageUrl(item.BannerImage),
+});
 
 const ServicesScreen = ({navigation, route}) => {
   const {colors, styles} = useThemeStyles(createStyles);
@@ -28,15 +31,33 @@ const ServicesScreen = ({navigation, route}) => {
   const sliderRef = useRef(null);
   const [activeBanner, setActiveBanner] = useState(0);
   const [search, setSearch] = useState('');
-  const shops = serviceShops.filter(item => `${item.name} ${item.address} ${item.services.join(' ')}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const type = getVehicleType(route?.params?.serviceTitle?.replace(/\s+Services$/i, ''));
+  const typeId = route?.params?.VEHICLETYPEID ?? VEHICLE_TYPE_IDS[type];
+  const validType = Number.isSafeInteger(Number(typeId)) && Number(typeId) > 0;
+  const {currentData, isFetching, isError, isFetchingNextPage, isFetchNextPageError, hasNextPage, fetchNextPage, refetch} = useGetBusinessServicesByTypeInfiniteQuery(typeId, {skip: !validType});
+  const businesses = useMemo(() => {
+    const rows = currentData?.pages?.flatMap(page => page.data) || [];
+    const unique = new Map();
+    rows.forEach(item => {
+      if (item?.BusinessProfileID != null && textValue(item.BusinessName) && item.IsActive === true && textValue(item.ApprovalStatus).toLowerCase() === 'approved') {
+        unique.set(String(item.BusinessProfileID), mapBusiness(item));
+      }
+    });
+    return [...unique.values()];
+  }, [currentData]);
+  const shops = businesses.filter(item => `${item.name} ${item.address} ${item.services.join(' ')} ${item.ownerName}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const banners = businesses.slice(0, 3);
+
+  useEffect(() => {setActiveBanner(0);}, [typeId, banners.length]);
 
   useEffect(() => {
+    if (banners.length < 2) {return undefined;}
     const timer = setInterval(() => {
       const nextIndex = (activeBanner + 1) % banners.length;
       sliderRef.current?.scrollToIndex({index: nextIndex, animated: true});
     }, 3500);
     return () => clearInterval(timer);
-  }, [activeBanner]);
+  }, [activeBanner, banners.length]);
 
   return (
     <View style={styles.container}>
@@ -44,20 +65,22 @@ const ServicesScreen = ({navigation, route}) => {
         <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()} accessibilityLabel="Go back">
           <Icon name="chevron-back" size={24} color={colors.text} />
         </TouchableOpacity>
-        <View style={styles.headerContent}><Text style={styles.heading}>{route?.params?.serviceTitle || 'All Vehicle Services'}</Text><Text style={styles.headerSubtitle}>Trusted vehicle care near you</Text></View>
+        <View style={styles.headerContent}><Text style={styles.heading}>{route?.params?.serviceTitle || 'Vehicle Services'}</Text><Text style={styles.headerSubtitle}>Browse vehicle service businesses</Text></View>
       </View>
 
       <SearchBar value={search} onChangeText={setSearch} placeholder="Search vehicle services..." />
 
       <FlatList
         data={shops}
-        ListEmptyComponent={<Text style={styles.emptyText}>No services found</Text>}
+        ListEmptyComponent={!validType ? <Text style={styles.emptyText}>Select a vehicle service category.</Text> : isFetching && !currentData ? <ActivityIndicator accessibilityLabel="Loading businesses" color="#ef4444" style={styles.status} /> : isError && !currentData ? <View style={styles.status}><Text style={styles.statusText}>Could not load businesses.</Text><TouchableOpacity accessibilityLabel="Retry businesses" accessibilityRole="button" style={styles.detailsButton} onPress={refetch}><Text style={styles.detailsText}>Try Again</Text></TouchableOpacity></View> : <Text style={styles.emptyText}>No services found</Text>}
+        ListFooterComponent={isFetchingNextPage ? <ActivityIndicator accessibilityLabel="Loading more businesses" color="#ef4444" style={styles.status} /> : currentData && isFetchNextPageError ? <View style={styles.status}><Text style={styles.statusText}>Could not load more businesses.</Text><TouchableOpacity accessibilityRole="button" style={styles.detailsButton} onPress={fetchNextPage}><Text style={styles.detailsText}>Try Again</Text></TouchableOpacity></View> : hasNextPage && !isFetching ? <View style={styles.status}><TouchableOpacity accessibilityRole="button" style={styles.detailsButton} onPress={fetchNextPage}><Text style={styles.detailsText}>Load more</Text></TouchableOpacity></View> : null}
         keyExtractor={item => item.id}
         numColumns={2}
         columnWrapperStyle={styles.row}
         contentContainerStyle={[styles.list, {paddingBottom: insets.bottom + 20}]}
         ListHeaderComponent={(
           <>
+            {banners.length > 0 && <>
             <Text style={styles.sectionHeading}>Featured Services</Text>
             <FlatList
               ref={sliderRef}
@@ -68,18 +91,21 @@ const ServicesScreen = ({navigation, route}) => {
               showsHorizontalScrollIndicator={false}
               keyExtractor={item => item.id}
               onMomentumScrollEnd={event => setActiveBanner(Math.round(event.nativeEvent.contentOffset.x / width))}
-              renderItem={({item}) => <View style={styles.banner}><Image source={item.image} style={styles.bannerImage} /><View style={styles.overlay} /><View style={styles.bannerText}><Text style={styles.bannerTitle}>{item.title}</Text><Text style={styles.bannerSubtitle}>{item.subtitle}</Text></View></View>}
+              renderItem={({item}) => <View style={styles.banner}>{item.image ? <Image source={{uri: item.image}} style={styles.bannerImage} /> : <View style={[styles.bannerImage, styles.bannerPlaceholder]} />}<View style={styles.overlay} /><View style={styles.bannerText}><Text numberOfLines={2} style={styles.bannerTitle}>{item.name}</Text><Text numberOfLines={2} style={styles.bannerSubtitle}>{item.services.join(', ') || item.address}</Text></View></View>}
             />
             <View style={styles.dots}>{banners.map((item, index) => <View key={item.id} style={[styles.dot, activeBanner === index && styles.activeDot]} />)}</View>
+            </>}
             <Text style={styles.sectionTitle}>All Services</Text>
           </>
         )}
         renderItem={({item}) => (
           <View style={styles.card}>
-            <Image source={item.image} style={styles.shopImage} />
+            {item.image ? <Image source={{uri: item.image}} style={styles.shopImage} /> : <View style={[styles.shopImage, styles.imagePlaceholder]} accessibilityLabel="No business image available"><Icon name="construct-outline" size={28} color={colors.textMuted} /></View>}
             <View style={styles.cardContent}>
               <Text numberOfLines={2} style={styles.shopName}>{item.name}</Text>
               <View style={styles.addressRow}><Icon name="location-outline" size={14} color={colors.textMuted} /><Text numberOfLines={2} style={styles.address}>{item.address}</Text></View>
+              {!!item.ownerName && <Text numberOfLines={1} style={styles.businessInfo}>{item.ownerName}</Text>}
+              {!!item.phone && <Text numberOfLines={1} style={styles.businessInfo}>{item.phone}</Text>}
               <View style={styles.chips}>{item.services.map(service => <View key={service} style={styles.chip}><Text style={styles.chipText}>{service}</Text></View>)}</View>
               <TouchableOpacity accessibilityRole="button" style={styles.detailsButton} onPress={() => navigation.navigate('ServiceDetails', {item})}>
                 <Text style={styles.detailsText}>View Details</Text><Icon name="chevron-forward" size={15} color="#fff" />
@@ -96,6 +122,7 @@ export default ServicesScreen;
 
 const createStyles = colors => StyleSheet.create({
   sectionHeading: {fontSize: 17, fontWeight: '700', color: colors.text, marginHorizontal: 16, marginTop: 12}, emptyText: {padding: 24, textAlign: 'center', color: colors.textMuted},
+  status: {padding: 16}, statusText: {textAlign: 'center', color: colors.textMuted},
   headerContent: {flex: 1},
   container: {flex: 1, backgroundColor: colors.background},
   header: {paddingHorizontal: 15, paddingBottom: 14, backgroundColor: colors.surface, flexDirection: 'row', alignItems: 'center', gap: 12},
@@ -105,6 +132,7 @@ const createStyles = colors => StyleSheet.create({
   list: {paddingBottom: 30},
   banner: {width, height: 160, paddingHorizontal: 14, paddingTop: 14},
   bannerImage: {width: width - 28, height: 146, borderRadius: 18, resizeMode: 'cover'},
+  bannerPlaceholder: {backgroundColor: colors.textMuted},
   overlay: {position: 'absolute', left: 14, right: 14, top: 14, height: 146, borderRadius: 18, backgroundColor: 'rgba(0,0,0,0.45)'},
   bannerText: {position: 'absolute', left: 34, right: 30, top: 35},
   bannerTitle: {fontSize: 24, fontWeight: '900', color: '#fff'},
@@ -116,6 +144,8 @@ const createStyles = colors => StyleSheet.create({
   row: {justifyContent: 'space-between', paddingHorizontal: 10},
   card: {width: '48%', marginBottom: 14, padding: 10, borderRadius: 16, backgroundColor: colors.surface, shadowColor: '#000', shadowOffset: {width: 0, height: 2}, shadowOpacity: 0.07, shadowRadius: 6, elevation: 3},
   shopImage: {resizeMode: 'cover', width: '100%', height: 90, borderRadius: 12, backgroundColor: colors.surfaceMuted},
+  imagePlaceholder: {alignItems: 'center', justifyContent: 'center'},
+  businessInfo: {fontSize: 12, color: colors.textMuted, marginTop: 4},
   cardContent: {marginTop: 8, flex: 1},
   shopName: {minHeight: 38, lineHeight: 19, fontSize: 15, fontWeight: '700', color: colors.text},
   addressRow: {flexDirection: 'row', alignItems: 'center', marginTop: 5},

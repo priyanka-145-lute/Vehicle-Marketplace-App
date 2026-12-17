@@ -3,6 +3,8 @@ import React, {useEffect, useState} from 'react';
 import {ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View} from 'react-native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import BrandDropdown from './BrandDropdown';
+import ModelDropdown from './ModelDropdown';
+import {VEHICLE_TYPE_IDS} from '../data/latestVehicles';
 import {useGetVehicleCategoriesQuery, useGetVehicleTypesQuery} from '../redux/api';
 
 const MIN_PRICE = 100000;
@@ -36,7 +38,7 @@ const PriceSlider = ({min, max, onChange}) => {
   return <View style={styles.slider} onLayout={event => setWidth(event.nativeEvent.layout.width)} onStartShouldSetResponder={() => true} onMoveShouldSetResponder={() => true} onResponderGrant={move} onResponderMove={move}><View style={styles.track} /><View style={[styles.fill, {left: `${minPos}%`, right: `${100 - maxPos}%`}]} /><View style={[styles.knob, {left: `${minPos}%`}]} /><View style={[styles.knob, {left: `${maxPos}%`}]} /></View>;
 };
 
-const FourWheelerFilterDrawer = ({visible, filters, onClose, onApply}) => {
+const FourWheelerFilterDrawer = ({visible, filters, onClose, onApply, vehicleTypeId = VEHICLE_TYPE_IDS['4wheeler']}) => {
   const {colors, styles} = useThemeStyles(createStyles);
 
   const [draft, setDraft] = useState(filters);
@@ -50,15 +52,14 @@ const FourWheelerFilterDrawer = ({visible, filters, onClose, onApply}) => {
   useEffect(() => {if (visible) {setDraft(filters); setOpened(null);}}, [filters, visible]);
   const update = (key, value) => setDraft(current => ({...current, [key]: value}));
   const years = ['Any Year', '2026', '2025', '2024', '2023', '2022', '2021', '2020'];
-  const models = ['All Models', 'Swift', 'i20', 'Nexon', 'City', 'Thar', 'Seltos', 'Innova Crysta', 'Hector'];
 
   return <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}><View style={styles.root}><View style={styles.panel}>
     <View style={styles.header}><View><Text style={styles.title}>Filters</Text><Text style={styles.subtitle}>Four Wheelers</Text></View><TouchableOpacity onPress={onClose}><Icon name="close" size={22} color={colors.textMuted} /></TouchableOpacity></View>
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
       <TouchableOpacity style={styles.resetRow} onPress={() => setDraft(FOUR_WHEELER_FILTER_DEFAULTS)}><Text style={styles.reset}>Reset All</Text><Icon name="refresh-outline" size={17} color={colors.textMuted} /></TouchableOpacity>
       <Text style={styles.label}>Price Range (₹)</Text><View style={styles.priceRow}><TextInput value={String(draft.minPrice)} onChangeText={text => update('minPrice', Number(text.replace(/[^0-9]/g, '')) || MIN_PRICE)} keyboardType="number-pad" style={styles.input} /><Text style={styles.dash}>–</Text><TextInput value={String(draft.maxPrice)} onChangeText={text => update('maxPrice', Number(text.replace(/[^0-9]/g, '')) || MAX_PRICE)} keyboardType="number-pad" style={styles.input} /></View><PriceSlider min={draft.minPrice} max={draft.maxPrice} onChange={(minPrice, maxPrice) => setDraft(current => ({...current, minPrice, maxPrice}))} /><View style={styles.rangeLabels}><Text style={styles.help}>₹1,00,000</Text><Text style={styles.help}>₹50,00,000+</Text></View>
-      <Text style={styles.label}>Brand</Text><BrandDropdown compact enabled={visible} vehicleType="Car" value={{BrandName: draft.brand, VehicleBrandId: draft.VehicleBrandId}} placeholder="All Brands" open={opened === 'brand'} onOpenChange={open => setOpened(open ? 'brand' : null)} onChange={brand => setDraft(current => ({...current, brand: brand?.BrandName || 'All Brands', VehicleBrandId: brand?.VehicleBrandId ?? null, VEHICLETYPEID: brand?.VEHICLETYPEID ?? null, model: 'All Models'}))} />
-      <Text style={styles.label}>Model</Text><Dropdown name="model" value={draft.model} options={models} opened={opened} setOpened={setOpened} onSelect={value => update('model', value)} />
+      <Text style={styles.label}>Brand</Text><BrandDropdown compact enabled={visible} vehicleTypeId={vehicleTypeId} value={{BrandName: draft.brand, VehicleBrandId: draft.VehicleBrandId}} placeholder="All Brands" open={opened === 'brand'} onOpenChange={open => setOpened(open ? 'brand' : null)} onChange={brand => setDraft(current => ({...current, brand: brand?.BrandName || 'All Brands', VehicleBrandId: brand?.VehicleBrandId ?? null, VEHICLETYPEID: brand?.VEHICLETYPEID ?? null, model: 'All Models', VEHICLEMODELID: null, MODELCODE: '', MODELNAME: ''}))} />
+      <Text style={styles.label}>Model</Text><ModelDropdown enabled={visible} brandId={draft.VehicleBrandId} value={draft.model} modelId={draft.VEHICLEMODELID} open={opened === 'model'} onOpenChange={open => setOpened(open ? 'model' : null)} onChange={model => setDraft(current => ({...current, model: model?.MODELNAME || 'All Models', VEHICLEMODELID: model?.VEHICLEMODELID ?? null, MODELCODE: model?.MODELCODE || '', MODELNAME: model?.MODELNAME || ''}))} />
       <Text style={styles.label}>Fuel Type</Text><View style={styles.chips}>{['All', 'Petrol', 'Diesel', 'CNG', 'Hybrid', 'Electric'].map(value => <Chip key={value} label={value} active={draft.fuel === value} onPress={() => update('fuel', value)} />)}</View>
       <Text style={styles.label}>Transmission</Text><View style={styles.chips}>{['All', 'Manual', 'Automatic', 'AMT', 'CVT'].map(value => <Chip key={value} label={value} active={draft.transmission === value} onPress={() => update('transmission', value)} />)}</View>
       <Text style={styles.label}>Body Type</Text>

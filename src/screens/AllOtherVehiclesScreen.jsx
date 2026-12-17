@@ -8,6 +8,7 @@ import WishlistHeart from '../components/WishlistHeart';
 import NetworkVehicleImage from '../components/NetworkVehicleImage';
 
 import useVehicleListings from '../hooks/useVehicleListings';
+import {getVehicleType} from '../data/latestVehicles';
 import LatestVehiclesStatus from '../components/LatestVehiclesStatus';
 
 
@@ -20,7 +21,7 @@ const AllOtherVehiclesScreen = ({navigation, route}) => {
   const [search, setSearch] = useState(''); const [filterVisible, setFilterVisible] = useState(false); const [filters, setFilters] = useState(OTHER_FILTER_DEFAULTS);
   const vehicles = useMemo(() => source.filter(item => {
     const searchMatch = item.title.toLowerCase().includes(search.trim().toLowerCase());
-    const typeMatch = filters.type === 'All' || item.type === filters.type;
+    const typeMatch = filters.type === 'All' || item.type === filters.type || getVehicleType(filters.type) === 'other';
     const fuelMatch = filters.fuel === 'All' || item.fuel === filters.fuel;
     const brandMatch = filters.brand === 'All Brands' || item.brand === filters.brand;
     const modelMatch = filters.model === 'All Models' || item.model === filters.model;

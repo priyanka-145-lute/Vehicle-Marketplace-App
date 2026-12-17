@@ -9,18 +9,18 @@ const ServiceDetailsScreen = ({navigation, route}) => {
 
   const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState('Overview');
-  const item = route.params?.item || {};
+  const item = route?.params?.item || {};
   const services = item.services || [];
   const phone = item.phone || '';
-  const directionsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(item.address || '')}`;
-  const availableServices = [...new Set([...services, 'Oil Change', 'Wheel Alignment', 'Interior Cleaning', 'Battery Check'])];
+  const directionsUrl = /^https?:\/\//i.test(item.mapLink || '') ? item.mapLink : item.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(item.address)}` : '';
+  const availableServices = [...new Set(services)];
   const galleryImages = [item.image].filter(Boolean);
 
   return (
     <View style={styles.container}>
       <ScrollView showsVerticalScrollIndicator={false}>
         <View style={styles.imageWrap}>
-          <Image source={typeof item.image === 'string' ? {uri: item.image} : item.image} style={styles.heroImage} />
+          {item.image ? <Image source={typeof item.image === 'string' ? {uri: item.image} : item.image} style={styles.heroImage} /> : <View style={[styles.heroImage, styles.imagePlaceholder]} accessibilityLabel="No business image available"><Icon name="construct-outline" size={42} color={colors.textMuted} /></View>}
           <TouchableOpacity style={[styles.backButton, {top: insets.top + 10}]} onPress={() => navigation.goBack()} accessibilityLabel="Go back">
             <Icon name="chevron-back" size={24} color="#111827" />
           </TouchableOpacity>
@@ -29,7 +29,8 @@ const ServiceDetailsScreen = ({navigation, route}) => {
         <View style={styles.sheet}>
           <View style={styles.summary}>
             <Text style={styles.name}>{item.name}</Text>
-            <View style={styles.metaRow}><Icon name="star" size={15} color="#f59e0b" /><Text style={styles.meta}>4.7 (98 reviews)</Text><Text style={styles.dot}>•</Text><Text style={styles.meta}>{item.address}</Text></View>
+            {!!item.address && <View style={styles.metaRow}><Icon name="location-outline" size={15} color={colors.textMuted} /><Text style={styles.meta}>{item.address}</Text></View>}
+            {!!item.ownerName && <Text style={[styles.meta, styles.ownerName]}>Owner: {item.ownerName}</Text>}
             <View style={styles.chips}>{services.map(service => <View key={service} style={styles.chip}><Text style={styles.chipText}>{service}</Text></View>)}</View>
           </View>
 
@@ -45,7 +46,7 @@ const ServiceDetailsScreen = ({navigation, route}) => {
           {activeTab === 'Overview' ? (
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>About {item.name}</Text>
-              <Text style={styles.body}>{item.name} provides trusted vehicle washing and servicing in {item.address}. Experienced professionals take care of routine maintenance, cleaning and general vehicle inspection.</Text>
+              <Text style={styles.body}>{item.description || 'No description available.'}</Text>
 
               <Text style={styles.sectionTitle}>Available Services</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalList}>
@@ -56,28 +57,30 @@ const ServiceDetailsScreen = ({navigation, route}) => {
                   </View>
                 ))}
               </ScrollView>
+              {!availableServices.length && <Text style={styles.body}>No services available</Text>}
 
               <Text style={styles.galleryTitle}>Our Work</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalList}>
                 {galleryImages.map((image, index) => <Image key={index} source={typeof image === 'string' ? {uri: image} : image} style={styles.galleryImage} />)}
               </ScrollView>
+              {!galleryImages.length && <Text style={styles.body}>No images available</Text>}
             </View>
           ) : activeTab === 'Contact' ? (
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>Contact Information</Text>
-              <ContactRow icon="location-outline" label="Address" value={item.address} onPress={() => Linking.openURL(directionsUrl)} />
-              <ContactRow icon="call-outline" label="Call Us" value={phone} onPress={() => Linking.openURL(`tel:${phone.replace(/\s/g, '')}`)} />
-              <ContactRow icon="logo-whatsapp" label="WhatsApp" value={phone} onPress={() => Linking.openURL(`https://wa.me/${phone.replace(/\D/g, '')}`)} />
-              <ContactRow icon="mail-outline" label="Email" value={item.email} onPress={() => Linking.openURL(`mailto:${item.email}`)} />
-              <ContactRow icon="globe-outline" label="Website" value={item.website} onPress={() => Linking.openURL(`https://${item.website}`)} />
-              <TouchableOpacity style={styles.locationCard} onPress={() => Linking.openURL(directionsUrl)} accessibilityRole="button">
+              {!!item.address && <ContactRow icon="location-outline" label="Address" value={item.address} onPress={() => Linking.openURL(directionsUrl)} />}
+              {!!phone && <ContactRow icon="call-outline" label="Call Us" value={phone} onPress={() => Linking.openURL(`tel:${phone.replace(/\s/g, '')}`)} />}
+              {!!phone && <ContactRow icon="logo-whatsapp" label="WhatsApp" value={phone} onPress={() => Linking.openURL(`https://wa.me/${phone.replace(/\D/g, '')}`)} />}
+              {!!item.email && <ContactRow icon="mail-outline" label="Email" value={item.email} onPress={() => Linking.openURL(`mailto:${item.email}`)} />}
+              {!!item.website && <ContactRow icon="globe-outline" label="Website" value={item.website} onPress={() => Linking.openURL(`https://${item.website}`)} />}
+              {!!directionsUrl && <><TouchableOpacity style={styles.locationCard} onPress={() => Linking.openURL(directionsUrl)} accessibilityRole="button">
                 <Text style={styles.locationText}>{item.address}</Text>
                 <Icon name="location" size={24} color="#ef4444" />
               </TouchableOpacity>
               <TouchableOpacity style={styles.directionsButton} onPress={() => Linking.openURL(directionsUrl)} accessibilityRole="button">
                 <Icon name="navigate" size={15} color="#ef4444" />
                 <Text style={styles.directionsText}>Get Directions</Text>
-              </TouchableOpacity>
+              </TouchableOpacity></>}
             </View>
           ) : (
             <View style={styles.section}>
@@ -109,13 +112,14 @@ const createStyles = colors => StyleSheet.create({
   container: {flex: 1, backgroundColor: colors.background},
   imageWrap: {height: 260, backgroundColor: colors.surfaceMuted},
   heroImage: {width: '100%', height: '100%', resizeMode: 'cover'},
+  imagePlaceholder: {alignItems: 'center', justifyContent: 'center'},
   backButton: {position: 'absolute', left: 16, width: 42, height: 42, borderRadius: 21, backgroundColor: 'rgba(255,255,255,0.92)', alignItems: 'center', justifyContent: 'center'},
   sheet: {marginTop: -24, paddingBottom: 30, borderTopLeftRadius: 26, borderTopRightRadius: 26, backgroundColor: colors.surface, overflow: 'hidden'},
   summary: {paddingHorizontal: 18, paddingTop: 24, paddingBottom: 16},
   name: {fontSize: 23, fontWeight: '900', color: colors.text},
   metaRow: {flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', marginTop: 9},
   meta: {fontSize: 12, color: colors.textMuted, marginLeft: 4},
-  dot: {fontSize: 12, color: colors.textMuted, marginHorizontal: 7},
+  ownerName: {marginTop: 9},
   chips: {flexDirection: 'row', gap: 7, marginTop: 12},
   chip: {paddingHorizontal: 9, paddingVertical: 5, borderRadius: 6, backgroundColor: colors.accentSurface},
   chipText: {fontSize: 10, fontWeight: '700', color: '#ef4444'},

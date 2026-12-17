@@ -20,13 +20,13 @@ import BannerSlider from '../components/BannerSlider';
 import CategoryCard from '../components/CategoryCard';
 
 import {categoryData} from '../data/dummyData';
-import {getVehicleType} from '../data/latestVehicles';
-import {useGetHomeVehicleCategoriesQuery} from '../redux/api';
+import {getVehicleType, vehicleImageUrl} from '../data/latestVehicles';
+import {useGetHomeVehicleCategoriesQuery, useGetServiceVehicleTypesQuery} from '../redux/api';
 import {AccountLogoutContext} from './AccountScreens';
 import {useTheme} from '../context/ThemeContext';
 
 const SAVED_SEARCHES_KEY = 'vehicle-saved-searches';
-const serviceCategories = categoryData.filter(item => item.type === 'services');
+const serviceTemplates = categoryData.filter(item => item.type === 'services');
 
 const HomeScreen = ({navigation}) => {
   const {styles} = useThemeStyles(createStyles);
@@ -35,6 +35,7 @@ const HomeScreen = ({navigation}) => {
   const {isDark} = useTheme();
   const [search, setSearch] = useState('');
   const {data, isLoading, isError, refetch} = useGetHomeVehicleCategoriesQuery();
+  const {currentData: serviceData, isLoading: servicesLoading, isError: servicesError, refetch: retryServices} = useGetServiceVehicleTypesQuery();
   const vehicleCategories = useMemo(() => data?.success === true && Array.isArray(data.data)
     ? data.data.filter(item => item?.VEHICLETYPEID != null && getVehicleType(item.VEHICLETYPENAME)).map(item => ({
       ...item,
@@ -44,12 +45,27 @@ const HomeScreen = ({navigation}) => {
       image: item.ICONPATH,
       type: getVehicleType(item.VEHICLETYPENAME),
     })) : [], [data]);
+  const serviceCategories = useMemo(() => {
+    if (servicesError || serviceData?.success !== true || !Array.isArray(serviceData.data)) {return [];}
+    return serviceTemplates.flatMap(template => {
+      const type = getVehicleType(template.title.replace(/\s+Services$/i, ''));
+      const item = serviceData.data.find(row => row && Number.isSafeInteger(Number(row.VEHICLETYPEID)) && Number(row.VEHICLETYPEID) > 0 && getVehicleType(row.VEHICLETYPENAME) === type);
+      return item ? [{
+        ...template,
+        id: `service-category-${item.VEHICLETYPEID}`,
+        VEHICLETYPEID: item.VEHICLETYPEID,
+        title: `${item.VEHICLETYPENAME.trim().replace(/-/g, ' ')} Services`,
+        subtitle: typeof item.DESCRIPTION === 'string' ? item.DESCRIPTION : '',
+        image: vehicleImageUrl(item.VEHICLETYPEICONPATH) || template.image,
+      }] : [];
+    });
+  }, [serviceData, servicesError]);
   const filteredCategories = useMemo(() => {
     const query = search.trim().toLowerCase();
     const categories = [...vehicleCategories, ...serviceCategories];
     if (!query) {return categories;}
     return categories.filter(item => `${item.title} ${item.subtitle}`.toLowerCase().includes(query));
-  }, [search, vehicleCategories]);
+  }, [search, vehicleCategories, serviceCategories]);
   const saveSearch = async () => {
     const query = search.trim();
     if (!query) {return;}
@@ -102,6 +118,15 @@ const HomeScreen = ({navigation}) => {
               </TouchableOpacity>
             </View>
           ) : !vehicleCategories.length ? <Text style={styles.categoryStatusText}>No vehicle categories found.</Text> : null}
+
+          {servicesLoading ? <ActivityIndicator accessibilityLabel="Loading service categories" color="#ef4444" style={styles.categoryStatus} /> : servicesError ? (
+            <View style={styles.categoryStatus}>
+              <Text style={styles.statusText}>Could not load service categories.</Text>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Retry service categories" onPress={retryServices} style={styles.retryButton}>
+                <Text style={styles.statusText}>Try Again</Text>
+              </TouchableOpacity>
+            </View>
+          ) : !serviceCategories.length ? <Text style={styles.categoryStatusText}>No service categories found.</Text> : null}
 
           {/* Cards */}
           <FlatList

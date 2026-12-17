@@ -5,15 +5,18 @@ import {Alert, FlatList, Platform, Switch, Text, TextInput, TouchableOpacity} fr
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import MySalesScreen from '../src/screens/MySalesScreen';
 import {keepLocalCopy, pick} from '@react-native-documents/picker';
+import {useGetAllVendorsQuery} from '../src/redux/api';
 
 jest.mock('@react-native-async-storage/async-storage', () => ({getItem: jest.fn(), setItem: jest.fn()}));
 jest.mock('@react-native-documents/picker', () => ({pick: jest.fn(), keepLocalCopy: jest.fn()}));
 
 jest.mock('../src/redux/api', () => ({
+  useGetAllVendorsQuery: jest.fn(),
   useGetBusinessCitiesQuery: jest.fn(() => ({})),
   useGetVehicleCategoriesQuery: jest.fn(() => ({currentData: {success: true, data: [{VehicleCategoryId: 2008, VEHICLETYPEID: 2000, VEHICLETYPENAME: 'Car', CATEGORYCODE: 'VC2005', CATEGORYNAME: 'SUV', ParentCategoryID: 0, CategoryLevel: 1}]}})),
   useGetVehicleTypesQuery: jest.fn(() => ({currentData: {success: true, data: [{VEHICLETYPEID: 2000, VEHICLETYPECODE: 'VT2001', VEHICLETYPENAME: 'Car'}, {VEHICLETYPEID: 2003, VEHICLETYPECODE: 'VT2003', VEHICLETYPENAME: 'Bike'}, {VEHICLETYPEID: 2006, VEHICLETYPENAME: 'Scooter'}]}})),
-  useGetBrandsQuery: jest.fn(() => ({currentData: {success: true, data: [{VehicleBrandId: 2003, VEHICLETYPEID: 2000, VEHICLETYPENAME: 'Car', BrandName: 'Tata', DisplayOrder: '1'}, {VehicleBrandId: 2004, VEHICLETYPEID: 2003, VEHICLETYPENAME: 'Bike', BrandName: 'TVS', DisplayOrder: '4'}]}})),
+  useGetModelsByBrandQuery: jest.fn(() => ({currentData: {success: true, data: [{VEHICLEMODELID: 3001, MODELCODE: 'VM3001', MODELNAME: 'Nexon', VehicleBrandId: 2003}, {VEHICLEMODELID: 3002, MODELCODE: 'VM3002', MODELNAME: 'Apache', VehicleBrandId: 2004}]}})),
+  useGetBrandsByVehicleTypeQuery: jest.fn(() => ({currentData: {success: true, data: [{VehicleBrandId: 2003, VEHICLETYPEID: 2001, VEHICLETYPENAME: 'Four-Wheeler', BrandName: 'Tata', DisplayOrder: '1'}, {VehicleBrandId: 2004, VEHICLETYPEID: 2000, VEHICLETYPENAME: 'Two-Wheeler', BrandName: 'TVS', DisplayOrder: '4'}]}})),
   useGetCountriesQuery: jest.fn(() => ({currentData: {success: true, data: [{CountryID: 1, CountryName: 'India'}]}})),
   useGetStatesQuery: jest.fn(() => ({currentData: {success: true, data: [{StateID: 1, StateName: 'Maharashtra'}]}})),
   useGetCitiesQuery: jest.fn(() => ({currentData: {success: true, data: [{CityID: 1, CityName: 'Nagpur'}]}})),
@@ -32,22 +35,43 @@ const fill = async (tree, label, value) => {
 };
 beforeEach(() => {
   jest.clearAllMocks();
+  useGetAllVendorsQuery.mockReturnValue({currentData: {success: true, data: [
+    {VCODE: 1013, VFULL_NAME: 'Test Vendor A (9000000001)', VMOBILE: '9000000001', VMAIL: 'vendor-a@example.com'},
+    {VCODE: 1012, VFULL_NAME: 'Test Vendor B (9000000002)', VMOBILE: '9000000002', VMAIL: 'vendor-b@example.com'},
+  ]}});
   AsyncStorage.getItem.mockResolvedValue(null);
   AsyncStorage.setItem.mockResolvedValue(undefined);
 });
 
-test('vendor and insurance save and restore; Green Tax enables at 15 years and clears when a newer year is selected', async () => {
+test('API vendor selection saves backend details, restores the selected ID and clears all vendor fields', async () => {
+  AsyncStorage.getItem.mockResolvedValue(JSON.stringify([{id: 'age-test', title: 'Vehicle', category: '4 Wheeler', price: 650000, fuel: 'Petrol', location: 'Nagpur', status: 'Active'}]));
+  let tree;
+  await act(async () => {tree = create(<MySalesScreen />);});
+  await press(tree, 'Edit');
+  await press(tree, 'Select Vendor');
+  for (const name of ['Test Vendor A (9000000001)', 'Test Vendor B (9000000002)']) {
+    expect(tree.root.findAllByProps({accessibilityLabel: `Vendor: ${name}`}).length).toBeGreaterThan(0);
+  }
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Vendor: Priyanka'})).toHaveLength(0);
+  await press(tree, 'Vendor: Test Vendor A (9000000001)');
+  await press(tree, 'Save Changes');
+  expect(JSON.parse(AsyncStorage.setItem.mock.calls.at(-1)[1])[0]).toMatchObject({vendorName: 'Test Vendor A (9000000001)', VCODE: 1013, VFULL_NAME: 'Test Vendor A (9000000001)', VMOBILE: '9000000001', VMAIL: 'vendor-a@example.com'});
+  await press(tree, 'Edit');
+  await press(tree, 'Select Vendor');
+  expect(tree.root.findAllByType(TouchableOpacity).find(node => node.props.accessibilityLabel === 'Vendor: Test Vendor A (9000000001)').props.accessibilityState.selected).toBe(true);
+  await press(tree, 'Vendor: Clear');
+  await press(tree, 'Save Changes');
+  expect(JSON.parse(AsyncStorage.setItem.mock.calls.at(-1)[1])[0]).toMatchObject({vendorName: '', VCODE: null, VFULL_NAME: '', VMOBILE: '', VMAIL: ''});
+  await act(async () => tree.unmount());
+}, 15000);
+
+test('insurance saves and restores; Green Tax enables at 15 years and clears when a newer year is selected', async () => {
   AsyncStorage.getItem.mockResolvedValue(JSON.stringify([{id: 'age-test', title: 'Vehicle', category: '4 Wheeler', price: 650000, fuel: 'Petrol', location: 'Nagpur', status: 'Active'}]));
   let tree;
   await act(async () => {tree = create(<MySalesScreen />);});
   await press(tree, 'Edit');
   const greenTax = () => tree.root.findAllByType(TouchableOpacity).find(node => node.props.accessibilityLabel === 'Select Green Tax');
   expect(greenTax().props.disabled).toBe(true);
-  await press(tree, 'Select Vendor');
-  for (const name of ['Priyanka', 'Shubham', 'Ashis']) {
-    expect(tree.root.findAllByProps({accessibilityLabel: `Vendor: ${name}`}).length).toBeGreaterThan(0);
-  }
-  await press(tree, 'Vendor: Priyanka');
   await press(tree, 'Select Insurance');
   await press(tree, 'Insurance: Yes');
   const year = new Date().getFullYear();
@@ -60,7 +84,7 @@ test('vendor and insurance save and restore; Green Tax enables at 15 years and c
   await press(tree, 'Select Green Tax');
   await press(tree, 'Green Tax: Yes');
   await press(tree, 'Save Changes');
-  expect(JSON.parse(AsyncStorage.setItem.mock.calls.at(-1)[1])[0]).toMatchObject({vendorName: 'Priyanka', insurance: 'Yes', greenTax: 'Yes'});
+  expect(JSON.parse(AsyncStorage.setItem.mock.calls.at(-1)[1])[0]).toMatchObject({insurance: 'Yes', greenTax: 'Yes'});
   await press(tree, 'Edit');
   expect(greenTax().findAllByType(Text).some(node => node.props.children === 'Yes')).toBe(true);
   await press(tree, 'Select Insurance');
@@ -69,7 +93,28 @@ test('vendor and insurance save and restore; Green Tax enables at 15 years and c
   await press(tree, `Registration year: ${year - 14}`);
   expect(greenTax().props.disabled).toBe(true);
   await press(tree, 'Save Changes');
-  expect(JSON.parse(AsyncStorage.setItem.mock.calls.at(-1)[1])[0]).toMatchObject({vendorName: 'Priyanka', insurance: 'No', greenTax: ''});
+  expect(JSON.parse(AsyncStorage.setItem.mock.calls.at(-1)[1])[0]).toMatchObject({insurance: 'No', greenTax: ''});
+  await act(async () => tree.unmount());
+});
+
+test('vendor dropdown loads on form entry and handles loading, failure, retry and an empty response', async () => {
+  const refetch = jest.fn();
+  useGetAllVendorsQuery.mockReturnValue({isFetching: true, refetch});
+  let tree;
+  await act(async () => {tree = create(<MySalesScreen />);});
+  expect(useGetAllVendorsQuery).toHaveBeenLastCalledWith(undefined, {skip: true, refetchOnMountOrArgChange: true});
+  await press(tree, '+ Sell Vehicle');
+  expect(useGetAllVendorsQuery).toHaveBeenLastCalledWith(undefined, {skip: false, refetchOnMountOrArgChange: true});
+  await press(tree, 'Select Vendor');
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Loading vendors'}).length).toBeGreaterThan(0);
+  useGetAllVendorsQuery.mockReturnValue({isError: true, refetch});
+  await act(async () => tree.update(<MySalesScreen />));
+  expect(tree.root.findAllByType(Text).some(node => node.props.children === 'Could not load vendors.')).toBe(true);
+  await press(tree, 'Retry vendors');
+  expect(refetch).toHaveBeenCalledTimes(1);
+  useGetAllVendorsQuery.mockReturnValue({currentData: {success: true, data: []}});
+  await act(async () => tree.update(<MySalesScreen />));
+  expect(tree.root.findAllByType(Text).some(node => node.props.children === 'No vendors available.')).toBe(true);
   await act(async () => tree.unmount());
 });
 
@@ -124,7 +169,7 @@ test('creates, edits, marks sold, restores and deletes a listing', async () => {
   }
   await press(tree, 'Save Listing');
   expect(tree.root.findByType(FlatList).props.data[0]).toMatchObject({
-    title: 'Tata Nexon', model: 'Nexon', variant: 'XZ', registrationYear: '2025', ownership: 'Second owner', kilometres: '35000',
+    title: 'Tata Nexon', model: 'Nexon', VEHICLEMODELID: 3001, MODELCODE: 'VM3001', MODELNAME: 'Nexon', variant: 'XZ', registrationYear: '2025', ownership: 'Second owner', kilometres: '35000',
     ownerMobile: '9876543210', addressLine1: 'Main Road', pincode: '440024', negotiable: true,
     photos: ['file:///saved-vehicle.jpg'],
   });
@@ -139,7 +184,7 @@ test('creates, edits, marks sold, restores and deletes a listing', async () => {
   await press(tree, 'Active (0)');
   expect(tree.root.findByType(FlatList).props.data).toHaveLength(0);
   const saved = AsyncStorage.setItem.mock.calls.at(-1)[1];
-  expect(JSON.parse(saved)[0]).toMatchObject({price: 620000, status: 'Sold', BrandName: 'Tata', VehicleBrandId: 2003, VEHICLETYPEID: 2000, VEHICLETYPENAME: 'Car', VehicleCategoryId: null, CATEGORYCODE: '', CATEGORYNAME: '', ParentCategoryID: null, CategoryLevel: null, location: 'Ayodhya Nagar, Nagpur, Maharashtra', locationDetails: {countryId: 1, stateId: 1, cityId: 1, areaId: 10, pincode: '440024'}});
+  expect(JSON.parse(saved)[0]).toMatchObject({price: 620000, status: 'Sold', BrandName: 'Tata', VehicleBrandId: 2003, VEHICLETYPEID: 2001, VEHICLETYPENAME: 'Four-Wheeler', VehicleCategoryId: null, CATEGORYCODE: '', CATEGORYNAME: '', ParentCategoryID: null, CategoryLevel: null, location: 'Ayodhya Nagar, Nagpur, Maharashtra', locationDetails: {countryId: 1, stateId: 1, cityId: 1, areaId: 10, pincode: '440024'}});
   await act(async () => tree.unmount());
   AsyncStorage.getItem.mockResolvedValue(saved);
   await act(async () => {tree = create(<MySalesScreen />);});
@@ -166,7 +211,7 @@ test('failed deletion preserves the listing and reports the storage error', asyn
 });
 
 test('restores a selected brand and clears its IDs when vehicle category changes', async () => {
-  AsyncStorage.getItem.mockResolvedValue(JSON.stringify([{id: '1', title: 'Vehicle', category: '4 Wheeler', price: 650000, year: '2024', fuel: 'Petrol', location: 'Nagpur', status: 'Active', BrandName: 'Tata', VehicleBrandId: 2003, VEHICLETYPEID: 2000, VEHICLETYPENAME: 'Car', VehicleCategoryId: 2008, CATEGORYNAME: 'SUV', CATEGORYCODE: 'VC2005', ParentCategoryID: 0, CategoryLevel: 1}]));
+  AsyncStorage.getItem.mockResolvedValue(JSON.stringify([{id: '1', title: 'Vehicle', category: '4 Wheeler', price: 650000, year: '2024', fuel: 'Petrol', location: 'Nagpur', status: 'Active', BrandName: 'Tata', VehicleBrandId: 2003, VEHICLETYPEID: 2001, VEHICLETYPENAME: 'Four-Wheeler', VehicleCategoryId: 2008, CATEGORYNAME: 'SUV', CATEGORYCODE: 'VC2005', ParentCategoryID: 0, CategoryLevel: 1}]));
   let tree;
   await act(async () => {tree = create(<MySalesScreen />);});
   await press(tree, 'Edit');
@@ -177,12 +222,12 @@ test('restores a selected brand and clears its IDs when vehicle category changes
   await press(tree, 'Vehicle Type: 2 Wheeler');
   expect(tree.root.findAllByType(Text).some(node => node.props.children === 'Tata')).toBe(false);
   await press(tree, 'Save Changes');
-  expect(JSON.parse(AsyncStorage.setItem.mock.calls.at(-1)[1])[0]).toMatchObject({category: '2 Wheeler', BrandName: '', VehicleBrandId: null, VEHICLETYPEID: null, VehicleCategoryId: null, CATEGORYNAME: '', CATEGORYCODE: '', ParentCategoryID: null, CategoryLevel: null});
+  expect(JSON.parse(AsyncStorage.setItem.mock.calls.at(-1)[1])[0]).toMatchObject({category: '2 Wheeler', BrandName: '', VehicleBrandId: null, VEHICLETYPEID: null, VehicleCategoryId: null, CATEGORYNAME: '', CATEGORYCODE: '', ParentCategoryID: null, CategoryLevel: null, VEHICLEMODELID: null, MODELCODE: '', MODELNAME: ''});
   await press(tree, 'Edit');
   await press(tree, 'Select Brand');
   await press(tree, 'Brand: TVS');
   await press(tree, 'Save Changes');
-  expect(JSON.parse(AsyncStorage.setItem.mock.calls.at(-1)[1])[0]).toMatchObject({BrandName: 'TVS', VehicleBrandId: 2004, VEHICLETYPEID: 2003, VEHICLETYPENAME: 'Bike'});
+  expect(JSON.parse(AsyncStorage.setItem.mock.calls.at(-1)[1])[0]).toMatchObject({BrandName: 'TVS', VehicleBrandId: 2004, VEHICLETYPEID: 2000, VEHICLETYPENAME: 'Two-Wheeler'});
   await act(async () => tree.unmount());
 });
 
@@ -197,6 +242,6 @@ test('commercial replaces Other and old listings can still be edited', async () 
   await press(tree, 'Enter another model');
   await fill(tree, 'Model', 'Custom truck');
   await press(tree, 'Save Changes');
-  expect(JSON.parse(AsyncStorage.setItem.mock.calls.at(-1)[1])[0]).toMatchObject({category: 'Commercial', model: 'Custom truck', year: '2024'});
+  expect(JSON.parse(AsyncStorage.setItem.mock.calls.at(-1)[1])[0]).toMatchObject({category: 'Commercial', model: 'Custom truck', VEHICLEMODELID: null, MODELCODE: '', MODELNAME: 'Custom truck', year: '2024'});
   await act(async () => tree.unmount());
 });

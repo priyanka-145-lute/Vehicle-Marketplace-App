@@ -8,6 +8,7 @@ import {useGetLatestVehiclesQuery, useGetVehiclesByTypeQuery} from '../src/redux
 import AllTwoWheelersScreen from '../src/screens/AllTwoWheelersScreen';
 import AllFourWheelersScreen from '../src/screens/AllFourWheelersScreen';
 import AllOtherVehiclesScreen from '../src/screens/AllOtherVehiclesScreen';
+import OtherVehicleFilterDrawer, {OTHER_FILTER_DEFAULTS} from '../src/components/OtherVehicleFilterDrawer';
 jest.mock('../src/redux/api', () => ({useGetLatestVehiclesQuery: jest.fn(), useGetVehiclesByTypeQuery: jest.fn(() => ({}))}));
 jest.mock('@react-native-async-storage/async-storage', () => ({getItem: jest.fn(), setItem: jest.fn()}));
 jest.mock('react-native-safe-area-context', () => ({SafeAreaView: require('react-native').View}));
@@ -56,6 +57,16 @@ test.each([[AllTwoWheelersScreen, 3000], [AllFourWheelersScreen, 3001], [AllOthe
   let tree;
   await act(async () => {tree = create(<Screen navigation={{navigate: jest.fn()}} route={{params: {latestOnly: false, VEHICLETYPEID}}} />);});
   expect(useGetVehiclesByTypeQuery).toHaveBeenLastCalledWith({page: 1, typeId: VEHICLETYPEID}, {skip: false});
+  await act(async () => tree.unmount());
+});
+
+test('commercial vehicle parent type allows filtering by the selected API brand across subcategories', async () => {
+  const page = {vehicles: [{...listings[2], type: 'Truck', brand: 'Tata'}, {...listings[2], id: 'listing-4', type: 'Bus', brand: 'Ashok Leyland'}], hasMore: false};
+  useGetVehiclesByTypeQuery.mockReturnValue({currentData: page});
+  let tree;
+  await act(async () => {tree = create(<AllOtherVehiclesScreen navigation={{navigate: jest.fn()}} route={{params: {VEHICLETYPEID: 2002}}} />);});
+  await act(async () => tree.root.findByType(OtherVehicleFilterDrawer).props.onApply({...OTHER_FILTER_DEFAULTS, type: 'Commercial Vehicle', brand: 'Tata'}));
+  expect(tree.root.findByType(FlatList).props.data).toEqual([page.vehicles[0]]);
   await act(async () => tree.unmount());
 });
 

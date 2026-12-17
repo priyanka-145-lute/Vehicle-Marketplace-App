@@ -29,7 +29,7 @@ const CategoryCard = ({ item }) => {
          return;
        }
        if (item.type === 'services') {
-         navigation.navigate('Services', {serviceTitle: item.title});
+         navigation.navigate('Services', {serviceTitle: item.title, ...(item.VEHICLETYPEID != null ? {VEHICLETYPEID: item.VEHICLETYPEID} : {})});
          return;
        }
        navigation.navigate('VehicleScreen', {vehicleType: item.type, ...(item.VEHICLETYPEID != null ? {VEHICLETYPEID: item.VEHICLETYPEID} : {})});

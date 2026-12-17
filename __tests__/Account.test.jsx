@@ -23,6 +23,7 @@ jest.mock('../src/redux/api', () => ({
   useGetMyGalleryQuery: jest.fn(() => ({})),
   useDeleteGalleryImageMutation: jest.fn(() => [jest.fn()]),
   useGetBusinessProfileQuery: jest.fn(() => ({})),
+  useGetVehicleTypesQuery: jest.fn(() => ({currentData: {success: true, data: [{VEHICLETYPEID: '2000', VEHICLETYPENAME: 'Car'}, {VEHICLETYPEID: 2001, VEHICLETYPENAME: 'Bike'}, {VEHICLETYPEID: 2002, VEHICLETYPENAME: 'Truck'}]}})),
   useGetProfileQuery: jest.fn(() => ({})),
   useGetUserAddressesQuery: jest.fn(),
   useGetCountriesQuery: jest.fn(() => ({currentData: {success: true, data: [{CountryID: 1, CountryName: 'India'}]}})),
@@ -96,6 +97,18 @@ test('existing vendors open setup and can view the backend business profile', as
   useGetBusinessProfileQuery.mockReturnValue({});
 });
 
+test('vendor registration exposes a manual service ID field without a service picker', async () => {
+  let tree;
+  await act(async () => {tree = create(<AccountNavigator />);});
+  await press(tree, 'Register as a Vendor');
+  const serviceId = () => tree.root.findAllByType(TextInput).find(node => node.props.accessibilityLabel === 'Service ID');
+  expect(serviceId().props.keyboardType).toBe('number-pad');
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Select Service'})).toHaveLength(0);
+  await act(async () => serviceId().props.onChangeText('2000'));
+  expect(serviceId().props.value).toBe('2000');
+  await act(async () => tree.unmount());
+});
+
 test('vendor registration validates details and reopens the saved record for the same account', async () => {
   const unwrap = jest.fn()
     .mockResolvedValue({success: true, data: [{Status: 1}]})
@@ -114,11 +127,12 @@ test('vendor registration validates details and reopens the saved record for the
   expect(field('Event category')).toBeUndefined();
   expect(field('Business name').props.value).toBe('');
   expect(field('Service ID').props.value).toBe('');
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Select Service'})).toHaveLength(0);
   await press(tree, 'Save Registration');
   expect(AsyncStorage.setItem).not.toHaveBeenCalled();
   await act(async () => field('Address').props.onChangeText('Main Road'));
   await act(async () => field('Business name').props.onChangeText('  Test Garage  '));
-  await act(async () => field('Service ID').props.onChangeText('2000'));
+  await act(async () => field('Service ID').props.onChangeText('invalid'));
   await act(async () => field('Pincode').props.onChangeText('440027'));
   await press(tree, 'Select District');
   await press(tree, 'District: Pune');
@@ -131,10 +145,23 @@ test('vendor registration validates details and reopens the saved record for the
   await press(tree, 'Select City');
   await press(tree, 'City: Nagpur');
   await press(tree, 'Save Registration');
+  expect(saveBusinessProfile).not.toHaveBeenCalled();
+  expect(tree.root.findAllByType(Text).some(node => node.props.children === 'Enter a valid numeric service ID.')).toBe(true);
+  await act(async () => field('Service ID').props.onChangeText('2000'));
+  await press(tree, 'Save Registration');
+  expect(saveBusinessProfile).not.toHaveBeenCalled();
+  expect(tree.root.findAllByType(Text).some(node => node.props.children === 'Please select at least one vehicle type.')).toBe(true);
+  await press(tree, 'Select Vehicle Types');
+  await press(tree, 'Vehicle Type: Car');
+  await press(tree, 'Vehicle Type: Bike');
+  await press(tree, 'Vehicle Type: Truck');
+  await press(tree, 'Vehicle Type: Truck');
+  await press(tree, 'Done');
+  await press(tree, 'Save Registration');
   expect(saveBusinessProfile).toHaveBeenCalledTimes(1);
   expect(saveBusinessProfile).toHaveBeenCalledWith({
     BusinessName: 'Test Garage', BusinessAddress: 'Main Road', Mobile: '9876543210',
-    Email: 'vendor@example.com', OwnerName: 'Test Vendor', ServicesId: '2000',
+    Email: 'vendor@example.com', OwnerName: 'Test Vendor', Servicesid: '2000', VehicleTypeIds: [2000, 2001],
     City: 'Nagpur', District: 'Nagpur', Pincode: '440027',
   });
   expect(AsyncStorage.setItem).not.toHaveBeenCalled();
@@ -145,7 +172,7 @@ test('vendor registration validates details and reopens the saved record for the
   const registration = JSON.parse(raw);
   expect(registration).toMatchObject({name: 'Test Vendor', mobile: '9876543210', district: 'Nagpur', city: 'Nagpur', registeredAt: expect.any(String)});
   expect(registration).not.toHaveProperty('eventCategory');
-  expect(registration).toMatchObject({businessName: 'Test Garage', serviceType: '2000', pincode: '440027'});
+  expect(registration).toMatchObject({businessName: 'Test Garage', serviceType: '2000', pincode: '440027', vehicleTypeIds: [2000, 2001]});
   AsyncStorage.getItem.mockImplementation(async requestedKey => requestedKey === key ? JSON.stringify({...registration, eventCategory: 'Photography, Hall'}) : null);
   expect(tree.root.findAllByType(Text).some(node => node.props.children === 'Business Setup')).toBe(true);
   await press(tree, 'Go back');
@@ -159,6 +186,7 @@ test('vendor registration validates details and reopens the saved record for the
   expect(field('Address').props.value).toBe('Main Road');
   expect(field('Business name').props.value).toBe('Test Garage');
   expect(field('Service ID').props.value).toBe('2000');
+  expect(hasText('Car, Bike')).toBe(true);
   expect(field('Address').props.editable).toBe(true);
   await act(async () => field('Address').props.onChangeText('New Road'));
   await press(tree, 'Save Changes');
