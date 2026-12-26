@@ -7,9 +7,10 @@ import Icon from 'react-native-vector-icons/Ionicons';
 import NetworkVehicleImage from '../components/NetworkVehicleImage';
 import LocationFields from '../components/LocationFields';
 import BrandDropdown from '../components/BrandDropdown';
-import {useGetAllVendorsQuery, useGetFuelTypesQuery, useGetTransmissionTypesQuery, useGetVehicleFeaturesQuery, useGetSelfVehicleListingsInfiniteQuery} from '../redux/api';
+import {useGetAllVendorsQuery, useGetFuelTypesQuery, useGetTransmissionTypesQuery, useGetVehicleFeaturesQuery, useGetSelfVehicleListingsInfiniteQuery, useSaveVehicleListingMutation} from '../redux/api';
 import useBrandModels from '../hooks/useBrandModels';
 import {getVehicleType, VEHICLE_TYPE_IDS} from '../data/latestVehicles';
+import {buildVehicleListingFormData, OWNERSHIP_TYPE_IDS} from '../data/vehicleListingPayload';
 
 const STORAGE_KEY = 'vehicle-my-sales';
 const EMPTY = {
@@ -46,6 +47,7 @@ const MySalesScreen = () => {
   const [pickingPhotos, setPickingPhotos] = useState(false);
   const {currentData: onlineData, isFetching: onlineLoading, isError: onlineError, isFetchingNextPage: loadingMore, isFetchNextPageError: loadMoreError, hasNextPage, fetchNextPage, refetch: retryOnline} = useGetSelfVehicleListingsInfiniteQuery(undefined, {refetchOnMountOrArgChange: true});
   const onlineListings = [...new Map((onlineData?.pages || []).flatMap(page => page.vehicles).map(item => [item.id, item])).values()];
+  const [saveVehicleListing] = useSaveVehicleListingMutation();
   const allListings = [...onlineListings, ...listings];
   const vehicleTypeId = VEHICLE_TYPE_IDS[getVehicleType(form.category === 'Commercial' ? 'Commercial Vehicle' : form.category)];
   const {currentData: featureData, isFetching: featuresLoading, isError: featuresFailed, refetch: retryFeatures} = useGetVehicleFeaturesQuery(vehicleTypeId, {skip: !visible || !vehicleTypeId, refetchOnMountOrArgChange: true});
@@ -130,6 +132,27 @@ const MySalesScreen = () => {
       setPickingPhotos(false);
     }
   };
+  const submitListing = async listing => {
+    if (listing.ownership && !OWNERSHIP_TYPE_IDS[listing.ownership]) {setError(`"${listing.ownership}" cannot be submitted online yet.`); return;}
+    let body;
+    try {
+      body = buildVehicleListingFormData({...listing, OwnershipTypeId: OWNERSHIP_TYPE_IDS[listing.ownership]}, {vehicleTypeId, newImages: listing.photos, primaryImageIndex: listing.photos.length ? 0 : ''});
+    } catch (invalid) {setError(invalid.message); return;}
+    busy.current = true;
+    setSaving(true);
+    setError('');
+    try {
+      await saveVehicleListing(body).unwrap();
+      setVisible(false);
+      setFilter('All');
+      retryOnline();
+    } catch (failure) {
+      const message = failure?.data?.message;
+      setError(typeof message === 'string' && message ? message
+        : ['TIMEOUT_ERROR', 'FETCH_ERROR'].includes(failure?.status) ? 'Could not confirm the listing was saved. Check your connection and My Sales before trying again.'
+          : 'Could not submit the listing. Please try again.');
+    } finally {busy.current = false; setSaving(false);}
+  };
   const save = async () => {
     if (pickingPhotos || busy.current) {return;}
     const price = Number(form.price.replace(/,/g, ''));
@@ -142,7 +165,8 @@ const MySalesScreen = () => {
     if (form.image.trim() && !PHOTO_URL.test(form.image.trim())) {setError('Enter a valid photo URL starting with https:// or http://.'); return;}
     const previous = listings.find(item => item.id === editingId);
     const item = {...form, greenTax: isGreenTaxEligible(form.registrationYear) ? form.greenTax : '', title: form.title.trim(), fuel: form.fuel.trim(), location: form.location.trim(), image: form.image.trim(), description: form.description.trim(), price, id: editingId || `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`, status: previous?.status || 'Active'};
-    if (await persist(editingId ? listings.map(saved => saved.id === editingId ? item : saved) : [item, ...listings])) {setVisible(false); setFilter('All');}
+    if (!editingId) {await submitListing(item); return;}
+    if (await persist(listings.map(saved => saved.id === editingId ? item : saved))) {setVisible(false); setFilter('All');}
   };
   const remove = item => Alert.alert('Delete listing?', `Remove ${item.title} from My Sales?`, [{text: 'Cancel', style: 'cancel'}, {text: 'Delete', style: 'destructive', onPress: () => persist(listings.filter(saved => saved.id !== item.id))}]);
   const markSold = item => Alert.alert('Mark as sold?', `${item.title} will move to Sold.`, [{text: 'Cancel', style: 'cancel'}, {text: 'Mark as Sold', onPress: () => persist(listings.map(saved => saved.id === item.id ? {...saved, status: 'Sold'} : saved))}]);
@@ -255,7 +279,7 @@ const MySalesScreen = () => {
       <View style={styles.toolbar}>
         <View style={styles.row}>{['All', 'Active', 'Sold'].map(value => <TouchableOpacity key={value} accessibilityRole="button" accessibilityState={{selected: filter === value}} style={[styles.chip, filter === value && styles.selected]} onPress={() => setFilter(value)}><Text style={[styles.chipText, filter === value && styles.selectedText]}>{value} ({allListings.filter(item => value === 'All' || item.status === value).length})</Text></TouchableOpacity>)}</View>
         {button('+ Sell Vehicle', () => openForm(), styles.primary, loading || loadError || saving)}
-        <Text style={styles.note}>New listings are saved on this device. Online listings are read-only.</Text>
+        <Text style={styles.note}>New listings are submitted online. Online listings are read-only.</Text>
         {onlineError && !loadMoreError && <><Text accessibilityRole="alert" style={styles.error}>Could not load online listings.</Text>{button('Retry online listings', retryOnline)}</>}
       </View>
       {loading || (onlineLoading && !onlineData && !listings.length) ? <ActivityIndicator style={styles.flex} size="large" color="#ef4444" /> : loadError ? <View style={styles.empty}><Text style={styles.emptyTitle}>Could not load your listings</Text>{button('Try Again', load)}</View> : <FlatList data={allListings.filter(item => filter === 'All' || item.status === filter)} keyExtractor={item => item.id} renderItem={renderListing} refreshing={Boolean(onlineLoading && !loadingMore)} onRefresh={retryOnline} contentContainerStyle={styles.list} showsVerticalScrollIndicator={false} ListEmptyComponent={<View style={styles.empty}><View style={styles.emptyIcon}><Icon name="car-sport-outline" size={48} color="#ef4444" /></View><Text style={styles.emptyTitle}>{filter === 'All' ? 'No vehicles listed yet' : `No ${filter.toLowerCase()} listings`}</Text><Text style={styles.emptyText}>{filter === 'Sold' ? 'Vehicles you mark as sold will appear here.' : 'Add your vehicle details to create a listing.'}</Text>{filter !== 'Sold' && button('+ Sell Vehicle', () => openForm())}</View>} ListFooterComponent={loadingMore ? <ActivityIndicator accessibilityLabel="Loading more listings" color="#ef4444" /> : loadMoreError ? button('Retry loading more listings', fetchNextPage) : hasNextPage ? button('Load more', fetchNextPage, styles.primary, onlineLoading || saving) : null} />}
@@ -343,7 +367,7 @@ const MySalesScreen = () => {
             </ScrollView>
             <View style={styles.formFooter}>
               {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-              <Text style={styles.footerNote}>This saves the listing on your device only.</Text>
+              <Text style={styles.footerNote}>{editingId ? 'This saves the listing on your device only.' : 'This submits the listing online for approval.'}</Text>
               {button(saving ? 'Saving…' : editingId ? 'Save Changes' : 'Save Listing', save, styles.formSave, saving || pickingPhotos)}
             </View>
           </KeyboardAvoidingView>

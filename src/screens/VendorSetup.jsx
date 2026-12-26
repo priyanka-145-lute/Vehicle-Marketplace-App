@@ -5,6 +5,7 @@ import {useSelector} from 'react-redux';
 import Icon from 'react-native-vector-icons/Ionicons';
 import NetworkVehicleImage from '../components/NetworkVehicleImage';
 import LocationFields from '../components/LocationFields';
+import GoogleMapBox from '../components/GoogleMapBox';
 import {BASE_URL, useDeleteGalleryImageMutation, useGetBusinessProfileQuery, useGetMyGalleryQuery, useGetSubBusinessServicesQuery, useSaveBusinessDetailsMutation, useSaveBusinessServiceMutation, useSaveGalleryMutation} from '../redux/api';
 import {getBusinessBannerUrl, mapSubBusinessServices, selectOwnedBusiness} from '../data/businessServices';
 import {isBusinessApproved} from '../redux/businessProfileResult';
@@ -317,14 +318,16 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
                 <Button title="Try Again" onPress={businessProfile.refetch} />
               </>}
               <View style={[styles.card, styles.form]}>
-                {savedBusiness.image ? image(savedBusiness.image, styles.banner) : null}
+                {savedBusiness.image ? image(savedBusiness.image, styles.banner) : <View accessibilityLabel="No banner image added" style={[styles.banner, styles.emptyBanner]}><Icon name="image-outline" size={36} color={colors.textMuted} /></View>}
                 {[
                   ['Business name', 'name'], ['Address', 'address'], ['Map link', 'mapLink'],
                   ['City', 'city'], ['District', 'district'], ['Pincode', 'pincode'],
                   ['Short description', 'shortDescription'], ['Long description', 'longDescription'],
                 ].map(([label, key]) => <View key={key} style={styles.field}>
-                  <Text style={styles.label}>{label}</Text>
-                  <Text style={styles.note}>{savedBusiness[key] || 'Not added'}</Text>
+                  <Text style={styles.label}>{key === 'mapLink' && savedBusiness.mapLink ? 'Location' : label}</Text>
+                  {key === 'mapLink' && savedBusiness.mapLink
+                    ? <GoogleMapBox mapLink={savedBusiness.mapLink} address={[savedBusiness.address, savedBusiness.city, savedBusiness.pincode].filter(Boolean).join(', ')} />
+                    : <Text style={styles.note}>{savedBusiness[key] || 'Not added'}</Text>}
                 </View>)}
               </View>
               <Button title="Edit" disabled={busy || businessProfile.isError} onPress={() => {setError(''); setDetailsSaved(false); setData(savedBusiness); setChangingLocation(!savedBusiness.city || !savedBusiness.pincode);}} />
@@ -423,6 +426,7 @@ const createStyles = colors => StyleSheet.create({
   tileImage: {width: '100%', height: '100%', resizeMode: 'cover'},
   removeImage: {position: 'absolute', top: 4, right: 4, width: 44, height: 44, borderRadius: 22, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center'},
   banner: {width: '100%', height: 190, borderRadius: 12, resizeMode: 'cover'},
+  emptyBanner: {backgroundColor: colors.surfaceMuted, alignItems: 'center', justifyContent: 'center'},
   bannerActions: {position: 'absolute', top: 8, right: 8, flexDirection: 'row', gap: 8},
   bannerAction: {borderRadius: 22, backgroundColor: '#fff'},
   tallPicker: {minHeight: 132},

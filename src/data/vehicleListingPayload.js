@@ -5,6 +5,10 @@ const requireId = (value, label) => {
   return String(value);
 };
 
+// Confirmed by the backend response only for ID 2003 ("2st Owner").
+// Add the remaining IDs once the backend team supplies them; never guess them.
+export const OWNERSHIP_TYPE_IDS = {'Second owner': 2003};
+
 const imagePart = uri => {
   const name = uri.split('/').pop();
   const extension = name.match(/\.(jpe?g|png|webp)$/i)?.[1].toLowerCase();

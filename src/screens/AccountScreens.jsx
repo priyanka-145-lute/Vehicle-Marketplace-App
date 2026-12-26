@@ -32,6 +32,7 @@ import Icon from 'react-native-vector-icons/Ionicons';
 import { useTheme } from '../context/ThemeContext';
 import LocationFields from '../components/LocationFields';
 import NetworkVehicleImage from '../components/NetworkVehicleImage';
+import GoogleMapBox from '../components/GoogleMapBox';
 import {getBusinessBannerUrl, isBusinessProfileId, selectOwnedBusiness} from '../data/businessServices';
 import vendorLocations from '../data/vendorLocations';
 import VendorSetup from './VendorSetup';
@@ -811,19 +812,17 @@ const VendorSetupScreen = props => {
  * ============================================================ */
 const BUSINESS_PROFILE_FIELDS = [
   ['Business name', 'BusinessName'],
+  ['Service name', 'ServicesNAME'],
   ['Owner name', 'OwnerName'],
   ['Mobile number', 'Mobile'],
   ['Email', 'Email'],
-  ['Address', 'BusinessAddress'],
-  ['Map link', 'MapLink'],
-  ['District', 'District'],
-  ['City', 'City'],
-  ['Pincode', 'Pincode'],
-  ['Service ID', 'ServicesId'],
-  ['Service name', 'ServicesNAME'],
   ['Short description', 'ShortDescription'],
   ['Long description', 'LongDescription'],
-  ['Approval status', 'ApprovalStatus'],
+  ['Address', 'BusinessAddress'],
+  ['City', 'City'],
+  ['District', 'District'],
+  ['Pincode', 'Pincode'],
+  ['Map link', 'MapLink'],
 ];
 
 const VendorBusinessProfileScreen = ({ navigation, route }) => {
@@ -895,11 +894,20 @@ const VendorBusinessProfileScreen = ({ navigation, route }) => {
               <Button title="Try Again" onPress={makeRetry('BusinessDetails', myBusinessQuery.refetch)} />
             </>}
             <View style={styles.card}>
-              {banner ? <NetworkVehicleImage uri={banner} fallbackUri={banner} style={styles.businessBanner} /> : null}
+              {banner ? <NetworkVehicleImage uri={banner} fallbackUri={banner} style={styles.businessBanner} /> : (
+                <View accessibilityLabel="No banner image added" style={[styles.businessBanner, styles.myBusinessPlaceholder]}>
+                  <Icon name="image-outline" size={36} color="#9ca3af" />
+                </View>
+              )}
               {BUSINESS_PROFILE_FIELDS.map(([label, key]) => (
                 <View key={key} style={styles.detail}>
-                  <Text style={styles.muted}>{label}</Text>
-                  <Text style={styles.value}>{displayValue(business[key])}</Text>
+                  <Text style={styles.muted}>{key === 'MapLink' && business.MapLink ? 'Location' : label}</Text>
+                  {key === 'MapLink' && business.MapLink ? (
+                    <GoogleMapBox
+                      mapLink={String(business.MapLink)}
+                      address={[business.BusinessAddress, business.City, business.Pincode].filter(Boolean).join(', ')}
+                    />
+                  ) : <Text style={styles.value}>{displayValue(business[key])}</Text>}
                 </View>
               ))}
               {services.length > 0 && (

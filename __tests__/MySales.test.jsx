@@ -5,7 +5,7 @@ import {Alert, FlatList, Platform, Switch, Text, TextInput, TouchableOpacity} fr
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import MySalesScreen from '../src/screens/MySalesScreen';
 import {keepLocalCopy, pick} from '@react-native-documents/picker';
-import {useGetAllVendorsQuery, useGetFuelTypesQuery, useGetTransmissionTypesQuery, useGetVehicleFeaturesQuery, useGetSelfVehicleListingsInfiniteQuery} from '../src/redux/api';
+import {useGetAllVendorsQuery, useGetFuelTypesQuery, useGetTransmissionTypesQuery, useGetVehicleFeaturesQuery, useGetSelfVehicleListingsInfiniteQuery, useSaveVehicleListingMutation} from '../src/redux/api';
 
 jest.mock('@react-native-async-storage/async-storage', () => ({getItem: jest.fn(), setItem: jest.fn()}));
 jest.mock('@react-native-documents/picker', () => ({pick: jest.fn(), keepLocalCopy: jest.fn()}));
@@ -16,6 +16,7 @@ jest.mock('../src/redux/api', () => ({
   useGetTransmissionTypesQuery: jest.fn(),
   useGetVehicleFeaturesQuery: jest.fn(),
   useGetSelfVehicleListingsInfiniteQuery: jest.fn(),
+  useSaveVehicleListingMutation: jest.fn(),
   useGetBusinessCitiesQuery: jest.fn(() => ({})),
   useGetVehicleCategoriesQuery: jest.fn(() => ({currentData: {success: true, data: [{VehicleCategoryId: 2008, VEHICLETYPEID: 2000, VEHICLETYPENAME: 'Car', CATEGORYCODE: 'VC2005', CATEGORYNAME: 'SUV', ParentCategoryID: 0, CategoryLevel: 1}]}})),
   useGetVehicleTypesQuery: jest.fn(() => ({currentData: {success: true, data: [{VEHICLETYPEID: 2000, VEHICLETYPECODE: 'VT2001', VEHICLETYPENAME: 'Car'}, {VEHICLETYPEID: 2003, VEHICLETYPECODE: 'VT2003', VEHICLETYPENAME: 'Bike'}, {VEHICLETYPEID: 2006, VEHICLETYPENAME: 'Scooter'}]}})),
@@ -37,9 +38,13 @@ const press = async (tree, label) => {
 const fill = async (tree, label, value) => {
   await act(async () => tree.root.findAllByType(TextInput).find(node => node.props.accessibilityLabel === label).props.onChangeText(value));
 };
+const saveListing = jest.fn();
+const refetchOnline = jest.fn();
 beforeEach(() => {
   jest.clearAllMocks();
-  useGetSelfVehicleListingsInfiniteQuery.mockReturnValue({currentData: {pages: [{vehicles: []}], pageParams: [1]}});
+  saveListing.mockReturnValue({unwrap: async () => ({success: true, listingId: 58})});
+  useSaveVehicleListingMutation.mockReturnValue([saveListing]);
+  useGetSelfVehicleListingsInfiniteQuery.mockReturnValue({currentData: {pages: [{vehicles: []}], pageParams: [1]}, refetch: refetchOnline});
   useGetAllVendorsQuery.mockReturnValue({currentData: {success: true, data: [
     {VCODE: 1013, VFULL_NAME: 'Test Vendor A (9000000001)', VMOBILE: '9000000001', VMAIL: 'vendor-a@example.com'},
     {VCODE: 1012, VFULL_NAME: 'Test Vendor B (9000000002)', VMOBILE: '9000000002', VMAIL: 'vendor-b@example.com'},
@@ -317,7 +322,7 @@ test('dropdown popups preserve registration number and close without changing th
   await act(async () => tree.unmount());
 });
 
-test('creates, edits, marks sold, restores and deletes a listing', async () => {
+test('submits a new listing to the backend, and edits, marks sold, restores and deletes a device listing', async () => {
   let tree;
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   await act(async () => {tree = create(<MySalesScreen />);});
@@ -356,12 +361,47 @@ test('creates, edits, marks sold, restores and deletes a listing', async () => {
   } finally {
     platform.restore();
   }
+  const errorShown = text => tree.root.findAllByType(Text).some(node => node.props.accessibilityRole === 'alert' && node.props.children === text);
   await press(tree, 'Save Listing');
-  expect(tree.root.findByType(FlatList).props.data[0]).toMatchObject({
-    title: 'Tata Nexon', model: 'Nexon', VEHICLEMODELID: 3001, MODELCODE: 'VM3001', MODELNAME: 'Nexon', variant: 'XZ', registrationYear: '2025', ownership: 'Second owner', kilometres: '35000',
-    ownerMobile: '9876543210', addressLine1: 'Main Road', pincode: '440024', negotiable: true, fuel: 'Petrol', FuelTypeId: 2000, transmission: 'Automatic', TransmissionTypeId: 1001,
-    photos: ['file:///saved-vehicle.jpg'],
-  });
+  expect(errorShown('Select a valid vendor.')).toBe(true);
+  await press(tree, 'Select Vendor');
+  await press(tree, 'Vendor: Test Vendor A (9000000001)');
+  await press(tree, 'Select Owner');
+  await press(tree, 'Owner: First owner');
+  await press(tree, 'Save Listing');
+  expect(errorShown('"First owner" cannot be submitted online yet.')).toBe(true);
+  expect(saveListing).not.toHaveBeenCalled();
+  await press(tree, 'Select Owner');
+  await press(tree, 'Owner: Second owner');
+  saveListing.mockReturnValueOnce({unwrap: async () => {throw {status: 400, data: {success: false, message: 'Backend rejected'}};}});
+  await press(tree, 'Save Listing');
+  expect(errorShown('Backend rejected')).toBe(true);
+  expect(refetchOnline).not.toHaveBeenCalled();
+  saveListing.mockReturnValueOnce({unwrap: async () => {throw {status: 'TIMEOUT_ERROR'};}});
+  await press(tree, 'Save Listing');
+  expect(errorShown('Could not confirm the listing was saved. Check your connection and My Sales before trying again.')).toBe(true);
+  const append = jest.spyOn(FormData.prototype, 'append');
+  await press(tree, 'Save Listing');
+  const sent = append.mock.calls.slice();
+  append.mockRestore();
+  expect(sent).toEqual(expect.arrayContaining([
+    ['ListingId', '0'], ['VendorId', '1013'], ['VehicleTypeId', '2001'], ['VehicleBrandId', '2003'], ['VehicleModelId', '3001'], ['VehicleVariantName', 'XZ'],
+    ['TransmissionTypeId', '1001'], ['RegistrationYear', '2025'], ['FuelTypeId', '2000'], ['OwnershipTypeId', '2003'], ['KilometersDriven', '35000'], ['Price', '650000'],
+    ['IsPriceNegotiable', 'true'], ['ListingTitle', 'Tata Nexon'], ['AreaId', '10'], ['Pincode', '440024'], ['OwnerMobileNo', '9876543210'], ['Addressline1', 'Main Road'],
+    ['PrimaryImageIndex', '0'], ['Images', {uri: 'file:///saved-vehicle.jpg', name: 'saved-vehicle.jpg', type: 'image/jpeg'}],
+  ]));
+  expect(saveListing).toHaveBeenCalledTimes(3);
+  expect(refetchOnline).toHaveBeenCalledTimes(1);
+  expect(AsyncStorage.setItem).not.toHaveBeenCalled();
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Listing title *'})).toHaveLength(0);
+  await act(async () => tree.unmount());
+
+  AsyncStorage.getItem.mockResolvedValue(JSON.stringify([{
+    id: 'local-1', status: 'Active', category: '4 Wheeler', title: 'Tata Nexon', price: 650000, model: 'Nexon', VEHICLEMODELID: 3001, fuel: 'Petrol', FuelTypeId: 2000, transmission: 'Automatic', TransmissionTypeId: 1001,
+    BrandName: 'Tata', VehicleBrandId: 2003, VEHICLETYPEID: 2001, VEHICLETYPENAME: 'Four-Wheeler', VehicleCategoryId: null, CATEGORYCODE: '', CATEGORYNAME: '', ParentCategoryID: null, CategoryLevel: null, photos: ['file:///saved-vehicle.jpg'],
+    location: 'Ayodhya Nagar, Nagpur, Maharashtra', locationDetails: {countryId: 1, stateId: 1, cityId: 1, areaId: 10, pincode: '440024'},
+  }]));
+  await act(async () => {tree = create(<MySalesScreen />);});
   await press(tree, 'Edit');
   expect(tree.root.findAllByType(Text).some(node => React.Children.toArray(node.props.children).join('').includes('Nexon'))).toBe(true);
   await press(tree, 'Select Fuel type *');
@@ -374,6 +414,7 @@ test('creates, edits, marks sold, restores and deletes a listing', async () => {
   await fill(tree, 'Expected price (₹) *', '620000');
   await press(tree, 'Save Changes');
   expect(tree.root.findByType(FlatList).props.data[0].photos).toEqual([]);
+  expect(saveListing).toHaveBeenCalledTimes(3);
   await press(tree, 'Mark as Sold');
   await act(async () => alert.mock.calls.at(-1)[2][1].onPress());
   await press(tree, 'Active (0)');

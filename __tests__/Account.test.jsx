@@ -4,6 +4,7 @@ import {act, create} from 'react-test-renderer';
 import {Alert, AppState, Linking, Text, TextInput, TouchableOpacity} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {keepLocalCopy, pick} from '@react-native-documents/picker';
+import GoogleMapBox from '../src/components/GoogleMapBox';
 import AccountNavigator, {AccountLogoutContext} from '../src/screens/AccountScreens';
 import {useDeleteAddressMutation, useDeleteGalleryImageMutation, useGetBusinessProfileQuery, useGetBusinessProfileByIdQuery, useGetMyGalleryQuery, useGetSubBusinessServicesQuery, useGetProfileQuery, useGetServiceMasterQuery, useGetUserAddressByIdMutation, useGetUserAddressesQuery, useSaveBusinessDetailsMutation, useSaveBusinessProfileMutation, useSaveBusinessServiceMutation, useSaveGalleryMutation, useUpdateAddressMutation} from '../src/redux/api';
 
@@ -221,7 +222,7 @@ test('existing vendors open setup and can view the backend business profile', as
   useGetBusinessProfileByIdQuery.mockReturnValue({currentData: {success: true, data: {businessDetails: {}, services: [{businessProfileID: 42, servicesId: 0, serviceName: null, isActive: true}]}}});
   await act(async () => tree.update(<AccountNavigator />));
   expect(hasText('Test Garage')).toBe(true);
-  expect(hasText('Approved')).toBe(true);
+  expect(hasText('Approved')).toBe(false);
   expect(hasText('No business profile found.')).toBe(false);
   useGetBusinessProfileByIdQuery.mockReturnValue({currentData: {success: true, data: {
     businessDetails: {...response.data[0], BusinessName: 'Backend Garage', ServicesNAME: 'WASHING CENTER', ShortDescription: 'Backend short description', LongDescription: 'Backend long description'},
@@ -233,7 +234,7 @@ test('existing vendors open setup and can view the backend business profile', as
   expect(hasText('Backend short description')).toBe(true);
   expect(hasText('Vehicle detailing')).toBe(true);
   expect(hasText('Inactive service')).toBe(false);
-  expect(hasText('Approved')).toBe(true);
+  expect(hasText('Approved')).toBe(false);
   await act(async () => tree.unmount());
   useGetBusinessProfileQuery.mockReturnValue({});
 });
@@ -248,13 +249,15 @@ test('business profile displays the saved banner and map link without entering e
   await press(tree, 'Business Profile');
   const hasText = value => tree.root.findAllByType(Text).some(node => node.props.children === value);
   expect(tree.root.findAllByProps({uri: 'https://apipro.gadidekho.online/uploads/businessVendor/businessbanners/saved.png'}).length).toBeGreaterThan(0);
-  expect(hasText(business.MapLink)).toBe(true);
+  expect(hasText(business.MapLink)).toBe(false);
+  expect(tree.root.findByType(GoogleMapBox).props.mapLink).toBe(business.MapLink);
   expect(hasText(business.ShortDescription)).toBe(true);
   expect(hasText(business.LongDescription)).toBe(true);
   expect(tree.root.findAllByType(TextInput)).toHaveLength(0);
   useGetBusinessProfileQuery.mockReturnValue({currentData: {success: true, data: [{...business, BannerImage: 'https://apipro.gadidekho.online'}]}});
   await act(async () => tree.update(<AccountNavigator />));
   expect(tree.root.findAllByProps({uri: 'https://apipro.gadidekho.online'})).toHaveLength(0);
+  expect(tree.root.findAllByProps({accessibilityLabel: 'No banner image added'}).length).toBeGreaterThan(0);
   await act(async () => tree.unmount());
 });
 
@@ -645,7 +648,7 @@ test('vendor registration opens blank, validates details and opens blank again',
   expect(hasText('Backend District')).toBe(true);
   expect(hasText('440027')).toBe(true);
   expect(hasText('Old Garage')).toBe(false);
-  expect(hasText(originalBusiness.MapLink)).toBe(true);
+  expect(tree.root.findByType(GoogleMapBox).props.mapLink).toBe(originalBusiness.MapLink);
   expect(tree.root.findAllByProps({uri: bannerUrl}).length).toBeGreaterThan(0);
   expect(AsyncStorage.getItem.mock.calls.some(([requestedKey]) => requestedKey === businessKey)).toBe(false);
   expect(field('Business name')).toBeUndefined();
@@ -702,7 +705,7 @@ test('vendor registration opens blank, validates details and opens blank again',
   expect(hasText('Business Profile')).toBe(true);
   expect(hasText('Test Garage')).toBe(true);
   expect(hasText('Workshop Road, Nagpur')).toBe(true);
-  expect(hasText(updatedBusiness.MapLink)).toBe(true);
+  expect(tree.root.findByType(GoogleMapBox).props.mapLink).toBe(updatedBusiness.MapLink);
   expect(tree.root.findAllByProps({uri: updatedBusiness.BannerImage}).length).toBeGreaterThan(0);
   await press(tree, 'Edit');
   expect(field('Map link').props.value).toBe(updatedBusiness.MapLink);
