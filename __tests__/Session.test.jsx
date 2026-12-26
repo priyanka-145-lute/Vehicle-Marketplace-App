@@ -29,6 +29,7 @@ jest.mock('../src/screens/PartsScreen', () => 'PartsScreen');
 jest.mock('../src/screens/NotificationsScreen', () => 'NotificationsScreen');
 jest.mock('../src/screens/ServicesScreen', () => 'ServicesScreen');
 jest.mock('../src/screens/ServiceDetailsScreen', () => 'ServiceDetailsScreen');
+jest.mock('../src/screens/BusinessChatsScreen', () => ({BusinessChatsScreen: 'BusinessChatsScreen', BusinessChatActivityScreen: 'BusinessChatActivityScreen', BusinessConversationScreen: 'BusinessConversationScreen'}));
 jest.mock('../src/screens/PreferencesScreens', () => ({HelpSupportScreen: 'HelpSupportScreen', SavedSearchesScreen: 'SavedSearchesScreen'}));
 const session = {accessToken: 'test-access', refreshToken: 'test-refresh', accessTokenExpiresAt: '2099-01-01T00:00:00Z'};
 const renderApp = () => create(<Provider store={configureStore({reducer: {auth: authReducer}})}><AppNavigator /></Provider>);

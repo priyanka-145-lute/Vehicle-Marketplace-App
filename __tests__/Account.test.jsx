@@ -43,10 +43,10 @@ jest.mock('@react-navigation/native-stack', () => {
   const ReactModule = require('react');
   return {createNativeStackNavigator: () => ({
     Navigator: ({children}) => {
-      const [history, setHistory] = ReactModule.useState(['AccountHome']);
-      const name = history[history.length - 1];
+      const [history, setHistory] = ReactModule.useState([{name: 'AccountHome'}]);
+      const {name, params} = history[history.length - 1];
       const route = ReactModule.Children.toArray(children).find(child => child.props.name === name);
-      return ReactModule.createElement(route.props.component, {navigation: {navigate: next => setHistory(current => [...current, next]), replace: next => setHistory(current => [...current.slice(0, -1), next]), goBack: () => setHistory(current => current.slice(0, -1)), canGoBack: () => history.length > 1, addListener: (event, listener) => {if (event === 'focus') {mockAccountFocusListeners.add(listener);} return () => mockAccountFocusListeners.delete(listener);}}, route: {name}});
+      return ReactModule.createElement(route.props.component, {navigation: {navigate: (next, nextParams) => setHistory(current => [...current, {name: next, params: nextParams}]), replace: (next, nextParams) => setHistory(current => [...current.slice(0, -1), {name: next, params: nextParams}]), goBack: () => setHistory(current => current.slice(0, -1)), canGoBack: () => history.length > 1, addListener: (event, listener) => {if (event === 'focus') {mockAccountFocusListeners.add(listener);} return () => mockAccountFocusListeners.delete(listener);}}, route: {name, params}});
     },
     Screen: () => null,
   })};
@@ -54,6 +54,11 @@ jest.mock('@react-navigation/native-stack', () => {
 const press = async (tree, label) => {
   const target = tree.root.findAllByType(TouchableOpacity).find(node => node.props.accessibilityLabel === label || node.findAllByType(Text).some(text => text.props.children === label));
   await act(async () => target.props.onPress());
+};
+const openManagedBusiness = async tree => {
+  await press(tree, 'Manage Business');
+  expect(tree.root.findAllByType(Text).some(node => node.props.children === 'My Businesses')).toBe(true);
+  await press(tree, 'Manage Business');
 };
 const emptyBusinessQuery = () => ({currentData: {success: true, data: []}, refetch: jest.fn(() => ({unwrap: async () => ({success: true, data: []})}))});
 const serviceMasterRows = [
@@ -65,6 +70,91 @@ const serviceMasterRows = [
 ];
 const serviceMasterResponse = {success: true, data: serviceMasterRows};
 beforeEach(() => {jest.clearAllMocks(); mockAccountFocusListeners.clear(); useGetProfileQuery.mockReturnValue({}); useGetBusinessProfileQuery.mockReturnValue(emptyBusinessQuery()); useGetBusinessProfileByIdQuery.mockReturnValue({}); useGetServiceMasterQuery.mockReturnValue({currentData: serviceMasterResponse}); useGetSubBusinessServicesQuery.mockReturnValue({currentData: {success: true, data: []}}); useGetMyGalleryQuery.mockReturnValue({currentData: {status: true, data: []}}); AsyncStorage.getItem.mockResolvedValue(null); AsyncStorage.setItem.mockResolvedValue(undefined);});
+
+test('additional business registration is a local pending draft and cannot overwrite the existing server business', async () => {
+  const response = {success: true, data: [{BusinessProfileID: 42, UserID: 10, BusinessName: 'Existing Garage', ApprovalStatus: 'Confirm'}]};
+  useGetBusinessProfileQuery.mockReturnValue({currentData: response});
+  const saveBusinessProfile = jest.fn();
+  useSaveBusinessProfileMutation.mockReturnValue([saveBusinessProfile]);
+  let draftStorage = null;
+  const draftKey = 'vehicle-business-drafts:10';
+  AsyncStorage.getItem.mockImplementation(async key => key === draftKey ? draftStorage : null);
+  AsyncStorage.setItem.mockImplementation(async (key, value) => {if (key === draftKey) {draftStorage = value;}});
+  let tree;
+  await act(async () => {tree = create(<AccountNavigator />);});
+  const hasText = value => tree.root.findAllByType(Text).some(node => node.props.children === value);
+  expect(hasText('Manage Business')).toBe(true);
+  expect(hasText('My Businesses')).toBe(false);
+  expect(tree.root.findAllByType(TouchableOpacity).filter(node => node.findAllByType(Text).some(text => text.props.children === 'Manage Business'))).toHaveLength(1);
+  await press(tree, 'Manage Business');
+  expect(hasText('Existing Garage')).toBe(true);
+  await press(tree, 'Add New Business');
+  const field = label => tree.root.findAllByType(TextInput).find(node => node.props.accessibilityLabel === label);
+  for (const [label, value] of [['Name', 'Test Vendor'], ['Email', 'vendor@example.com'], ['Mobile number', '9876543210'], ['Address', 'Main Road'], ['Business name', 'New Garage'], ['Pincode', '440027']]) {
+    await act(async () => field(label).props.onChangeText(value));
+  }
+  await press(tree, 'Select District');
+  await press(tree, 'District: Nagpur');
+  await press(tree, 'Select City');
+  await press(tree, 'City: Nagpur');
+  await press(tree, 'Select Service');
+  await press(tree, 'Service: Tyre Shop');
+  await press(tree, 'Select Vehicle Types');
+  await press(tree, 'Vehicle Type: Car');
+  await press(tree, 'Done');
+  await press(tree, 'Save Registration');
+  expect(saveBusinessProfile).not.toHaveBeenCalled();
+  expect(JSON.parse(draftStorage)[0].details).toMatchObject({BusinessName: 'New Garage', Servicesid: '2002', VehicleTypeIds: [2000]});
+  expect(hasText('Existing Garage')).toBe(true);
+  expect(hasText('New Garage')).toBe(true);
+  expect(hasText('Saved on this device. Not submitted to admin.')).toBe(true);
+  const pending = tree.root.findAllByType(TouchableOpacity).find(node => node.findAllByType(Text).some(text => text.props.children === 'Pending'));
+  expect(pending.props.disabled).toBe(true);
+  await press(tree, 'Manage Business');
+  expect(hasText('Business Profile')).toBe(true);
+  await act(async () => tree.unmount());
+});
+
+test('multiple backend businesses use the selected business ID for profile, services and gallery', async () => {
+  const first = {BusinessProfileID: 42, UserID: 10, BusinessName: 'First Garage', ApprovalStatus: 'Confirm'};
+  const second = {BusinessProfileID: 73, UserID: 10, BusinessName: 'Second Garage', ApprovalStatus: 'Approved'};
+  const response = {success: true, data: [first, second, {BusinessProfileID: 88, UserID: 10, BusinessName: 'Pending Garage', ApprovalStatus: 'Pending'}]};
+  useGetBusinessProfileQuery.mockReturnValue({currentData: response, refetch: jest.fn(() => ({unwrap: async () => response}))});
+  const saveService = jest.fn(() => ({unwrap: async () => ({status: true})}));
+  useSaveBusinessServiceMutation.mockReturnValue([saveService]);
+  let tree;
+  await act(async () => {tree = create(<AccountNavigator />);});
+  await press(tree, 'Manage Business');
+  const manageButtons = tree.root.findAllByType(TouchableOpacity).filter(node => node.findAllByType(Text).some(text => text.props.children === 'Manage Business'));
+  expect(manageButtons).toHaveLength(2);
+  await act(async () => manageButtons[1].props.onPress());
+  await press(tree, 'Business Profile');
+  expect(useGetBusinessProfileByIdQuery).toHaveBeenLastCalledWith(73, {skip: false, refetchOnMountOrArgChange: true});
+  const hasText = value => tree.root.findAllByType(Text).some(node => node.props.children === value);
+  expect(hasText('Second Garage')).toBe(true);
+  expect(hasText('First Garage')).toBe(false);
+  await press(tree, 'Edit');
+  expect(tree.root.findAllByType(TextInput).find(node => node.props.accessibilityLabel === 'Business name').props.value).toBe('Second Garage');
+  await press(tree, 'Go back');
+  await press(tree, 'Go back');
+  await press(tree, 'Add Services');
+  expect(useGetSubBusinessServicesQuery).toHaveBeenLastCalledWith('73', {skip: false, refetchOnMountOrArgChange: true});
+  await press(tree, 'Add service');
+  await act(async () => tree.root.findAllByType(TextInput).find(node => node.props.accessibilityLabel === 'Service name').props.onChangeText('Cleaning'));
+  const append = jest.spyOn(FormData.prototype, 'append').mockImplementation(() => {});
+  await press(tree, 'Save Service');
+  expect(append.mock.calls).toContainEqual(['BusinessProfileID', '73']);
+  expect(saveService).toHaveBeenCalledTimes(1);
+  append.mockRestore();
+  await press(tree, 'Go back');
+  await press(tree, 'Add Images');
+  expect(useGetMyGalleryQuery).toHaveBeenLastCalledWith('73', {skip: false, refetchOnMountOrArgChange: true});
+  expect(AsyncStorage.getItem).toHaveBeenCalledWith('vehicle-vendor-setup:10:VendorImages:73');
+  useGetBusinessProfileQuery.mockReturnValue({currentData: {success: true, data: [first]}});
+  await act(async () => tree.update(<AccountNavigator />));
+  expect(useGetMyGalleryQuery).toHaveBeenLastCalledWith(undefined, {skip: true, refetchOnMountOrArgChange: true});
+  await act(async () => tree.unmount());
+});
 
 test('backend profile supplies Account, My Profile and the edit form; failures can retry', async () => {
   const refetch = jest.fn();
@@ -115,7 +205,7 @@ test('existing vendors open setup and can view the backend business profile', as
   expect(useGetBusinessProfileQuery).toHaveBeenLastCalledWith(undefined, {refetchOnMountOrArgChange: true, pollingInterval: 0});
   expect(hasText('Waiting for admin approval')).toBe(false);
   expect(hasText('Business Setup')).toBe(false);
-  await press(tree, 'Manage Business');
+  await openManagedBusiness(tree);
   expect(hasText('Business Setup')).toBe(true);
   expect(hasText('Vendor Registration')).toBe(false);
   expect(hasText('Add Business Details')).toBe(false);
@@ -154,7 +244,7 @@ test('business profile displays the saved banner and map link without entering e
   useGetBusinessProfileByIdQuery.mockReturnValue({currentData: {success: true, data: {businessDetails: {BusinessProfileID: 42, UserID: 10, BusinessName: 'Garage', ApprovalStatus: 'Confirm'}, vehicletype: []}}});
   let tree;
   await act(async () => {tree = create(<AccountNavigator />);});
-  await press(tree, 'Manage Business');
+  await openManagedBusiness(tree);
   await press(tree, 'Business Profile');
   const hasText = value => tree.root.findAllByType(Text).some(node => node.props.children === value);
   expect(tree.root.findAllByProps({uri: 'https://apipro.gadidekho.online/uploads/businessVendor/businessbanners/saved.png'}).length).toBeGreaterThan(0);
@@ -242,7 +332,7 @@ test('an existing vendor stays out of registration when the business refresh can
   useGetBusinessProfileQuery.mockReturnValue({currentData: approved, refetch});
   await act(async () => tree.update(<AccountNavigator />));
   expect(hasText('Manage Business')).toBe(true);
-  await press(tree, 'Manage Business');
+  await openManagedBusiness(tree);
   expect(hasText('Business Setup')).toBe(true);
   await act(async () => tree.unmount());
 });
@@ -294,7 +384,7 @@ test('Save Service uploads the exact fields with the current business ID and onl
   useSaveBusinessServiceMutation.mockReturnValue([submit]);
   let tree;
   await act(async () => {tree = create(<AccountNavigator />);});
-  await press(tree, 'Manage Business');
+  await openManagedBusiness(tree);
   await press(tree, 'Add Services');
   await press(tree, 'Add service');
   const field = label => tree.root.findAllByType(TextInput).find(node => node.props.accessibilityLabel === label);
@@ -481,7 +571,7 @@ test('vendor registration opens blank, validates details and opens blank again',
     return {status: true, message: 'Business service added successfully.'};
   }}))]);
   await act(async () => tree.update(<AccountNavigator />));
-  await press(tree, 'Manage Business');
+  await openManagedBusiness(tree);
   await press(tree, 'Add Services');
   await press(tree, 'Add service');
   await act(async () => field('Service name').props.onChangeText('Vehicle detailing'));
@@ -489,13 +579,13 @@ test('vendor registration opens blank, validates details and opens blank again',
   expect(hasText('Vehicle detailing')).toBe(true);
   await press(tree, 'Go back');
 
-  const galleryKey = 'vehicle-vendor-setup:10:VendorImages';
+  const galleryKey = 'vehicle-vendor-setup:10:VendorImages:42';
   const galleryPath = '/uploads/businessVendor/businessgallery/42/gallery.jpg';
   const galleryUrl = `https://apipro.gadidekho.online${galleryPath}`;
   const uploadGallery = jest.fn(() => ({unwrap: async () => ({status: true, data: [{imagePath: galleryPath}]})}))
     .mockReturnValueOnce({unwrap: async () => ({status: false, message: 'Upload failed.'})});
   useSaveGalleryMutation.mockReturnValue([uploadGallery]);
-  useGetBusinessProfileQuery.mockReturnValue({currentData: {success: true, data: [{BusinessProfileID: 42, UserID: 10}]}});
+  useGetBusinessProfileQuery.mockReturnValue({currentData: {success: true, data: [{BusinessProfileID: 42, UserID: 10, ApprovalStatus: 'Approved'}]}});
   await press(tree, 'Add Images');
   expect(useGetMyGalleryQuery).toHaveBeenLastCalledWith('42', {skip: false, refetchOnMountOrArgChange: true});
   pick.mockResolvedValue([{uri: 'content://vendor-image', name: 'gallery.jpg', type: 'image/jpeg', hasRequestedType: true, size: 1000}]);
@@ -512,7 +602,7 @@ test('vendor registration opens blank, validates details and opens blank again',
   await press(tree, 'Save Images');
   galleryAppend.mockRestore();
   expect(AsyncStorage.setItem).toHaveBeenCalledWith(galleryKey, '[]');
-  useGetMyGalleryQuery.mockReturnValue({currentData: {status: true, data: [{galleryID: 17, imagePath: galleryPath}]}});
+  useGetMyGalleryQuery.mockReturnValue({currentData: {status: true, data: [{galleryID: 17, businessProfileID: 42, imagePath: galleryPath}]}});
   const deleteGalleryImage = jest.fn(() => ({unwrap: async () => {
     useGetMyGalleryQuery.mockReturnValue({currentData: {status: true, data: []}});
   }}));
@@ -627,7 +717,7 @@ test('gallery waits for an authenticated business ID, shows real errors and allo
   useGetMyGalleryQuery.mockReturnValue({isError: true, error: {status: 405}, refetch});
   let tree;
   await act(async () => {tree = create(<AccountNavigator />);});
-  await press(tree, 'Manage Business');
+  await openManagedBusiness(tree);
   const refetchProfile = jest.fn();
   useGetBusinessProfileQuery.mockReturnValue({isFetching: true, refetch: refetchProfile});
   await press(tree, 'Add Images');
@@ -651,7 +741,7 @@ test('gallery waits for an authenticated business ID, shows real errors and allo
   expect(hasText('Could not load your gallery images.')).toBe(false);
   expect(hasText('No images added yet.')).toBe(true);
   expect(addButton().props.disabled).toBe(false);
-  useGetMyGalleryQuery.mockReturnValue({currentData: {success: true, data: [{galleryID: 19, imagePath: '/uploads/businessVendor/businessgallery/test.png'}]}, refetch});
+  useGetMyGalleryQuery.mockReturnValue({currentData: {success: true, data: [{galleryID: 19, businessProfileID: 42, imagePath: '/uploads/businessVendor/businessgallery/test.png'}]}, refetch});
   await act(async () => tree.update(<AccountNavigator />));
   expect(tree.root.findAllByProps({uri: 'https://apipro.gadidekho.online/uploads/businessVendor/businessgallery/test.png'}).length).toBeGreaterThan(0);
   await act(async () => tree.unmount());
@@ -670,7 +760,7 @@ test('business details handle lookup failure and edit existing location without 
   useSaveBusinessDetailsMutation.mockReturnValue([saveDetails]);
   let tree;
   await act(async () => {tree = create(<AccountNavigator />);});
-  await press(tree, 'Manage Business');
+  await openManagedBusiness(tree);
   await press(tree, 'Business Profile');
   useGetBusinessProfileQuery.mockReturnValue({isFetching: true, refetch});
   await press(tree, 'Edit');
@@ -713,7 +803,7 @@ test('business details can be edited without filling every field', async () => {
   useSaveBusinessDetailsMutation.mockReturnValue([saveDetails]);
   let tree;
   await act(async () => {tree = create(<AccountNavigator />);});
-  await press(tree, 'Manage Business');
+  await openManagedBusiness(tree);
   await press(tree, 'Business Profile');
   await press(tree, 'Edit');
   const short = tree.root.findAllByType(TextInput).find(input => input.props.accessibilityLabel === 'Short description');
@@ -746,7 +836,7 @@ test('a successful business edit followed by an empty backend profile keeps only
   useSaveBusinessDetailsMutation.mockReturnValue([saveDetails]);
   let tree;
   await act(async () => {tree = create(<AccountNavigator />);});
-  await press(tree, 'Manage Business');
+  await openManagedBusiness(tree);
   await press(tree, 'Business Profile');
   await press(tree, 'Edit');
   const short = tree.root.findAllByType(TextInput).find(input => input.props.accessibilityLabel === 'Short description');

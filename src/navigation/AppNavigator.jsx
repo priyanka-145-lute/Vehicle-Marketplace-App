@@ -19,6 +19,7 @@ import PartsScreen from '../screens/PartsScreen';
 import NotificationsScreen from '../screens/NotificationsScreen';
 import ServicesScreen from '../screens/ServicesScreen';
 import ServiceDetailsScreen from '../screens/ServiceDetailsScreen';
+import {BusinessChatsScreen, BusinessChatActivityScreen, BusinessConversationScreen} from '../screens/BusinessChatsScreen';
 import {HelpSupportScreen, SavedSearchesScreen} from '../screens/PreferencesScreens';
 
 const Stack = createNativeStackNavigator();
@@ -86,6 +87,9 @@ const MainStack = () => {
 
       <Stack.Screen name="SavedSearches" component={SavedSearchesScreen} />
       <Stack.Screen name="HelpSupport" component={HelpSupportScreen} />
+      <Stack.Screen name="BusinessChats" component={BusinessChatsScreen} />
+      <Stack.Screen name="BusinessChatActivity" component={BusinessChatActivityScreen} />
+      <Stack.Screen name="BusinessConversation" component={BusinessConversationScreen} />
 
     </Stack.Navigator>
   );

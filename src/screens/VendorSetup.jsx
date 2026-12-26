@@ -6,7 +6,8 @@ import Icon from 'react-native-vector-icons/Ionicons';
 import NetworkVehicleImage from '../components/NetworkVehicleImage';
 import LocationFields from '../components/LocationFields';
 import {BASE_URL, useDeleteGalleryImageMutation, useGetBusinessProfileQuery, useGetMyGalleryQuery, useGetSubBusinessServicesQuery, useSaveBusinessDetailsMutation, useSaveBusinessServiceMutation, useSaveGalleryMutation} from '../redux/api';
-import {getBusinessBannerUrl, isBusinessProfileId, mapSubBusinessServices} from '../data/businessServices';
+import {getBusinessBannerUrl, mapSubBusinessServices, selectOwnedBusiness} from '../data/businessServices';
+import {isBusinessApproved} from '../redux/businessProfileResult';
 import {useThemeStyles} from '../theme/colors';
 
 const EMPTY_SERVICE = {name: '', description: '', image: ''};
@@ -82,7 +83,8 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
   const [saveGallery] = useSaveGalleryMutation();
   const [deleteGalleryImage] = useDeleteGalleryImageMutation();
   const section = SECTIONS[route.name];
-  const storageKey = section && accountId ? `vehicle-vendor-setup:${accountId}:${route.name}` : null;
+  const selectedId = route.params?.businessProfileId;
+  const storageKey = section && accountId ? `vehicle-vendor-setup:${accountId}:${route.name}${selectedId != null ? `:${selectedId}` : ''}` : null;
   const [data, setData] = useState(undefined);
   const [loadFailed, setLoadFailed] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -97,13 +99,12 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
   const isServices = route.name === 'VendorServices';
   const isBusinessDetails = route.name === 'VendorBusinessDetails';
   const businessProfile = useGetBusinessProfileQuery(undefined, {
-    skip: (!isImages && !isServices && !isBusinessDetails) || !accountId,
+    skip: (!isImages && !isServices && !isBusinessDetails && selectedId == null) || !accountId,
     refetchOnMountOrArgChange: true,
   });
   const profile = businessProfile.currentData;
-  const business = (isBusinessDetails || isServices || isImages) && profile?.success === true && Array.isArray(profile.data)
-    ? profile.data.find(item => isBusinessProfileId(item?.BusinessProfileID) &&
-      (sessionUserId == null || item.UserID == null || String(item.UserID) === String(sessionUserId))) : undefined;
+  const chosenBusiness = selectOwnedBusiness(profile, selectedId, sessionUserId);
+  const business = selectedId == null || isBusinessApproved(chosenBusiness?.ApprovalStatus) ? chosenBusiness : undefined;
   const savedBusiness = business ? mapBusinessDetails(business) : undefined;
   const lastVerifiedBusiness = isBusinessDetails && businessProfile.isError &&
     sessionUserId != null && business?.UserID != null && String(business.UserID) === String(sessionUserId);
@@ -125,7 +126,7 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
   const galleryLoading = isImages && (businessProfile.isFetching || (!profile && !businessProfile.isError) || Boolean(galleryProfileId && (gallery.isFetching || (!gallery.currentData && !gallery.isError))));
   const galleryReady = Boolean(galleryProfileId) && !galleryLoading && !gallery.isError;
   const uploadedImages = (galleryProfileId && Array.isArray(gallery.currentData?.data) ? gallery.currentData.data : [])
-    .filter(item => typeof item?.imagePath === 'string' && item.imagePath.trim() && (item.businessProfileID == null || String(item.businessProfileID) === galleryProfileId))
+    .filter(item => typeof item?.imagePath === 'string' && item.imagePath.trim() && ((selectedId == null && item.businessProfileID == null) || String(item.businessProfileID) === galleryProfileId))
     .map(item => ({uri: galleryImageUrl(item.imagePath.trim()), id: item.galleryID}));
   const galleryImages = isImages && data ? [...uploadedImages, ...data.map(uri => ({uri}))] : [];
 
@@ -197,12 +198,8 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
     run(async () => {
       // Read the current authenticated profile before uploading, not a cached empty response.
       const profile = await businessProfile.refetch().unwrap();
-      const business = profile?.success === true && Array.isArray(profile.data) ? profile.data.find(item => {
-        const id = item?.BusinessProfileID;
-        return isBusinessProfileId(id) &&
-          (sessionUserId == null || item.UserID == null || String(item.UserID) === String(sessionUserId));
-      }) : undefined;
-      if (!business) {throw new Error('A business profile is required to save services.');}
+      const business = selectOwnedBusiness(profile, selectedId, sessionUserId);
+      if (!business || (selectedId != null && !isBusinessApproved(business.ApprovalStatus))) {throw new Error('A business profile is required to save services.');}
       const description = service.description.trim();
       const body = new FormData();
       body.append('BusinessProfileID', String(business.BusinessProfileID));
@@ -293,13 +290,18 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {!section ? <>
+          {selectedId != null && (businessProfile.isFetching && !profile ? <ActivityIndicator accessibilityLabel="Loading business profile" color="#ef4444" /> : businessProfile.isError || !business ? <>
+            <Text accessibilityRole="alert" style={styles.error}>Could not verify an approved business profile.</Text>
+            <Button title="Try Again" onPress={businessProfile.refetch} />
+          </> : null)}
+          {(selectedId == null || (business && !businessProfile.isError)) &&
           <View style={styles.card}>
-            {SETUP_OPTIONS.map(({name, title, icon}) => <TouchableOpacity key={name} accessibilityRole="button" accessibilityLabel={title} onPress={() => navigation.navigate(name)} style={styles.menuRow}>
+            {SETUP_OPTIONS.map(({name, title, icon}) => <TouchableOpacity key={name} accessibilityRole="button" accessibilityLabel={title} onPress={() => navigation.navigate(name, route.params)} style={styles.menuRow}>
               <View style={styles.menuIcon}><Icon name={icon} size={22} color={colors.text} /></View>
               <Text style={[styles.label, styles.flex]}>{title}</Text>
               <Icon name="chevron-forward" size={18} color={colors.textMuted} />
             </TouchableOpacity>)}
-          </View>
+          </View>}
 
         </> : !storageKey ? <Text accessibilityRole="alert" style={styles.error}>Could not identify your account.</Text>
           : loadFailed ? <>

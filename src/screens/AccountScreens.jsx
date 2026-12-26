@@ -32,7 +32,7 @@ import Icon from 'react-native-vector-icons/Ionicons';
 import { useTheme } from '../context/ThemeContext';
 import LocationFields from '../components/LocationFields';
 import NetworkVehicleImage from '../components/NetworkVehicleImage';
-import {getBusinessBannerUrl} from '../data/businessServices';
+import {getBusinessBannerUrl, isBusinessProfileId, selectOwnedBusiness} from '../data/businessServices';
 import vendorLocations from '../data/vendorLocations';
 import VendorSetup from './VendorSetup';
 import {getBusinessProfileSaveResult, isBusinessApproved, isIncompleteBusinessProfileError} from '../redux/businessProfileResult';
@@ -222,11 +222,8 @@ const getBusinessProblem = response => {
       response.message ?? 'none'
     }`;
   }
-  if (response.data.length > 0) {
-    const id = response.data[0]?.BusinessProfileID;
-    if (!['string', 'number'].includes(typeof id) || !/^\d+$/.test(String(id)) || !Number.isSafeInteger(Number(id)) || Number(id) <= 0) {
-      return 'Missing or invalid BusinessProfileID';
-    }
+  if (response.data.some(row => !isBusinessProfileId(row?.BusinessProfileID))) {
+    return 'Missing or invalid BusinessProfileID';
   }
   return null;
 };
@@ -326,14 +323,16 @@ const AccountScreen = ({ navigation }) => {
   const profileIncomplete = vendorFailed && isIncompleteBusinessProfileError(vendorErrorDetail);
   const vendorLoading = vendorFetching || (!vendorProfile && !vendorFailed);
   const hasBusiness = Boolean(vendorProfile?.data?.length);
+  const hasMultipleBusinesses = (vendorProfile?.data?.length ?? 0) > 1;
   const business = vendorProfile?.data?.[0];
   // Only an approved business moves on to Manage Business; any other
   // status (Pending, or none yet) stays locked as "Pending".
   const businessPending =
     !vendorFailed &&
     hasBusiness &&
+    !hasMultipleBusinesses &&
     !isBusinessApproved(business?.ApprovalStatus);
-  const businessApproved = !vendorFailed && hasBusiness && !businessPending;
+  const businessApproved = !vendorFailed && hasBusiness && !hasMultipleBusinesses && !businessPending;
   const lastVerifiedBusiness = vendorFailed && !businessProblem &&
     vendorProfile?.success === true && hasBusiness && sessionUserId != null &&
     business?.UserID != null && String(business.UserID) === String(sessionUserId);
@@ -403,6 +402,8 @@ const AccountScreen = ({ navigation }) => {
       if (!latest || getBusinessProblem(latest) || !(navigation.isFocused?.() ?? true)) {return;}
       if (latest.data.length === 0) {
         navigation.navigate('VendorRegistration');
+      } else if (latest.data.length > 1) {
+        navigation.navigate('MyBusinesses');
       } else if (isBusinessApproved(latest.data[0]?.ApprovalStatus)) {
         navigation.navigate('VendorSetup');
       }
@@ -491,8 +492,8 @@ const AccountScreen = ({ navigation }) => {
               ? undefined
               : vendorFailed
               ? retryBusiness
-              : businessApproved
-              ? () => navigation.navigate('VendorSetup')
+              : hasBusiness
+              ? () => navigation.navigate('MyBusinesses')
               : openRegistration
           }
         />
@@ -699,6 +700,96 @@ const useVendorAccountId = () => {
   return sessionUserId || vendorAccountId;
 };
 
+// Additional registration cannot use the existing upsert endpoint until the
+// backend guarantees that a new BusinessProfileID will be created.
+const additionalBusinessDraftKey = accountId => `vehicle-business-drafts:${accountId}`;
+const readAdditionalBusinessDrafts = async accountId => {
+  const raw = await AsyncStorage.getItem(additionalBusinessDraftKey(accountId));
+  const drafts = raw == null ? [] : JSON.parse(raw);
+  if (!Array.isArray(drafts) || drafts.some(draft => !draft?.id || !draft.details?.BusinessName)) {
+    throw new Error('Could not read saved business drafts.');
+  }
+  return drafts;
+};
+
+const MyBusinessesScreen = ({navigation}) => {
+  const {colors, styles} = useThemeStyles(createStyles);
+  const accountId = useVendorAccountId();
+  const query = useGetBusinessProfileQuery(undefined, {
+    refetchOnMountOrArgChange: true,
+    pollingInterval: APPROVAL_POLL_MS,
+  });
+  const {refetch} = query;
+  const [local, setLocal] = useState({accountId: null, drafts: [], error: false});
+  const [search, setSearch] = useState('');
+  useEffect(() => {
+    if (!accountId) {return;}
+    let active = true;
+    const load = async () => {
+      try {
+        const drafts = await readAdditionalBusinessDrafts(accountId);
+        if (active) {setLocal({accountId, drafts, error: false});}
+      } catch {
+        if (active) {setLocal({accountId, drafts: [], error: true});}
+      }
+    };
+    load();
+    const unsubscribe = navigation.addListener?.('focus', () => {load(); refetch?.();});
+    return () => {active = false; unsubscribe?.();};
+  }, [accountId, navigation, refetch]);
+
+  const failed = query.isError || Boolean(getBusinessProblem(query.currentData));
+  const businesses = !failed && query.currentData?.success === true
+    ? query.currentData.data.filter(row => row.UserID == null || String(row.UserID) === String(accountId)) : [];
+  const drafts = local.accountId === accountId ? local.drafts : [];
+  const matches = row => `${row.BusinessName ?? ''} ${row.City ?? ''} ${row.ServicesNAME ?? ''}`.toLowerCase().includes(search.trim().toLowerCase());
+  const renderBusiness = (business, localDraft = false) => {
+    const approved = !localDraft && isBusinessApproved(business.ApprovalStatus);
+    const banner = getBusinessBannerUrl(business.BannerImage);
+    return (
+      <View key={`${localDraft ? 'draft' : 'business'}:${business.BusinessProfileID}`} style={styles.myBusinessCard}>
+        <View style={styles.myBusinessPhotoFrame}>
+          {banner ? <NetworkVehicleImage uri={banner} fallbackUri={banner} style={styles.myBusinessPhoto} /> :
+            <View style={[styles.myBusinessPhoto, styles.myBusinessPlaceholder]}><Icon name="storefront-outline" size={32} color="#dc2626" /></View>}
+        </View>
+        <View style={styles.myBusinessCardBody}>
+          <Text style={styles.myBusinessName} numberOfLines={2}>{business.BusinessName || 'Business Profile'}</Text>
+          {!!business.ServicesNAME && <Text style={styles.myBusinessMeta} numberOfLines={1}>{business.ServicesNAME}</Text>}
+          {!!business.City && <View style={styles.myBusinessLocation}><Icon name="location-outline" size={13} color={colors.textMuted} /><Text style={[styles.myBusinessMeta, styles.flex]} numberOfLines={1}>{business.City}</Text></View>}
+          <View style={styles.myBusinessSpacer} />
+          <TouchableOpacity accessibilityRole="button" disabled={!approved} onPress={approved ? () => navigation.navigate('VendorSetup', {businessProfileId: String(business.BusinessProfileID)}) : undefined} style={[styles.myBusinessAction, !approved && styles.myBusinessPendingAction]}>
+            <Text style={[styles.myBusinessActionText, !approved && styles.myBusinessPendingText]}>{approved ? 'Manage Business' : 'Pending'}</Text>
+            {approved && <Icon name="chevron-forward" size={13} color="#fff" />}
+          </TouchableOpacity>
+          {!approved && <Text style={styles.myBusinessPendingNote}>{localDraft ? 'Saved on this device. Not submitted to admin.' : 'Waiting for admin approval'}</Text>}
+        </View>
+      </View>
+    );
+  };
+  return (
+    <Page title="My Businesses" navigation={navigation}>
+      <ScrollView contentContainerStyle={styles.myBusinessContent} keyboardShouldPersistTaps="handled">
+        <View style={styles.myBusinessSearch}>
+          <Icon name="search-outline" size={20} color={colors.textMuted} />
+          <TextInput accessibilityLabel="Search businesses" placeholder="Search businesses..." placeholderTextColor={colors.textMuted} value={search} onChangeText={setSearch} style={styles.myBusinessSearchInput} />
+        </View>
+        {(query.isFetching && !query.currentData) && <ActivityIndicator color="#ef4444" />}
+        {failed && <><Text accessibilityRole="alert" style={styles.error}>Could not load your businesses.</Text><Button title="Try Again" onPress={query.refetch} /></>}
+        {local.accountId === accountId && local.error && <Text accessibilityRole="alert" style={styles.error}>Could not load saved business drafts.</Text>}
+        <View style={styles.myBusinessGrid}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Add New Business" style={[styles.myBusinessCard, styles.myBusinessAdd]} disabled={!accountId || failed} onPress={() => navigation.navigate('VendorRegistration', {additionalBusiness: true})}>
+            <View style={styles.myBusinessAddIcon}><Icon name="add" size={38} color="#dc2626" /></View>
+            <Text style={styles.myBusinessAddTitle}>Add New Business</Text>
+            <Text style={styles.myBusinessAddHint}>Register another business</Text>
+          </TouchableOpacity>
+          {businesses.filter(matches).map(business => renderBusiness(business))}
+          {drafts.filter(draft => matches(draft.details)).map(draft => renderBusiness({...draft.details, BusinessProfileID: draft.id}, true))}
+        </View>
+      </ScrollView>
+    </Page>
+  );
+};
+
 /* ============================================================
  * VENDOR SETUP WRAPPER
  * ============================================================ */
@@ -706,7 +797,7 @@ const VendorSetupScreen = props => {
   const accountId = useVendorAccountId();
   return (
     <VendorSetup
-      key={`${props.route.name}:${accountId}`}
+      key={`${props.route.name}:${accountId}:${props.route.params?.businessProfileId ?? 'single'}`}
       {...props}
       accountId={accountId}
       Page={Page}
@@ -735,7 +826,7 @@ const BUSINESS_PROFILE_FIELDS = [
   ['Approval status', 'ApprovalStatus'],
 ];
 
-const VendorBusinessProfileScreen = ({ navigation }) => {
+const VendorBusinessProfileScreen = ({ navigation, route }) => {
   const { styles } = useThemeStyles(createStyles);
   const sessionUserId = useSelector(state => state.auth.session?.userId);
 
@@ -745,7 +836,9 @@ const VendorBusinessProfileScreen = ({ navigation }) => {
   const lookupProblem = getBusinessProblem(myBusinessQuery.currentData);
   const lookupFailed = myBusinessQuery.isError || Boolean(lookupProblem);
   const profileIncomplete = lookupFailed && isIncompleteBusinessProfileError(myBusinessQuery.error);
-  const businessProfileId = lookupFailed ? undefined : myBusinessQuery.currentData?.data?.[0]?.BusinessProfileID;
+  const selectedId = route?.params?.businessProfileId;
+  const lastBusiness = selectOwnedBusiness(myBusinessQuery.currentData, selectedId, sessionUserId);
+  const businessProfileId = lookupFailed ? undefined : lastBusiness?.BusinessProfileID;
   const businessQuery = useGetBusinessProfileByIdQuery(businessProfileId, {
     skip: !businessProfileId,
     refetchOnMountOrArgChange: true,
@@ -756,7 +849,6 @@ const VendorBusinessProfileScreen = ({ navigation }) => {
 
   // GetBusinessProfilebyid can omit banner and other fields; retain fields
   // supplied by GetMyBusiness for the same verified business.
-  const lastBusiness = myBusinessQuery.currentData?.data?.[0];
   const lastVerifiedBusiness = lookupFailed && !lookupProblem &&
     myBusinessQuery.currentData?.success === true && sessionUserId != null &&
     lastBusiness?.UserID != null && String(lastBusiness.UserID) === String(sessionUserId);
@@ -817,7 +909,7 @@ const VendorBusinessProfileScreen = ({ navigation }) => {
                 </View>
               )}
             </View>
-            <Button title="Edit" disabled={lookupFailed} onPress={() => navigation.navigate('VendorBusinessDetails')} />
+            <Button title="Edit" disabled={lookupFailed || (selectedId != null && !isBusinessApproved(business.ApprovalStatus))} onPress={() => navigation.navigate('VendorBusinessDetails', route?.params)} />
           </>
         ) : (
           <Text style={styles.note}>No business profile found.</Text>
@@ -830,8 +922,10 @@ const VendorBusinessProfileScreen = ({ navigation }) => {
 /* ============================================================
  * VENDOR REGISTRATION
  * ============================================================ */
-const VendorRegistrationScreen = ({ navigation }) => {
+const VendorRegistrationScreen = ({ navigation, route }) => {
   const { colors, styles } = useThemeStyles(createStyles);
+  const accountId = useVendorAccountId();
+  const additionalBusiness = route?.params?.additionalBusiness === true;
   const [saveBusinessProfile] = useSaveBusinessProfileMutation();
   const serviceMasterQuery = useGetServiceMasterQuery(undefined, {refetchOnMountOrArgChange: true});
   const {currentData: serviceMasterData, isFetching: servicesLoading, isError: servicesError, refetch: retryServices} = serviceMasterQuery;
@@ -938,7 +1032,7 @@ const VendorRegistrationScreen = ({ navigation }) => {
     setSaving(true);
     setError('');
     try {
-      const response = await saveBusinessProfile({
+      const payload = {
         BusinessName: details.businessName,
         BusinessAddress: details.address,
         Mobile: details.mobile,
@@ -949,7 +1043,16 @@ const VendorRegistrationScreen = ({ navigation }) => {
         City: details.city,
         District: details.district,
         Pincode: details.pincode,
-      }).unwrap();
+      };
+      if (additionalBusiness) {
+        if (!accountId) {throw new Error('Could not identify your account.');}
+        const drafts = await readAdditionalBusinessDrafts(accountId);
+        const draft = {id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, details: {...payload, ServicesNAME: selectedService.ServicesNAME}};
+        await AsyncStorage.setItem(additionalBusinessDraftKey(accountId), JSON.stringify([...drafts, draft]));
+        navigation.goBack();
+        return;
+      }
+      const response = await saveBusinessProfile(payload).unwrap();
       const result = getBusinessProfileSaveResult(response);
       if (!result.saved) {
         debugLog('VendorRegistration', 'save rejected by server', {
@@ -1073,7 +1176,7 @@ const VendorRegistrationScreen = ({ navigation }) => {
 
   return (
     <Page
-      title="Vendor Registration"
+      title={additionalBusiness ? 'Add New Business' : 'Vendor Registration'}
       titleStyle={styles.vendorTitle}
       navigation={navigation}
     >
@@ -1142,6 +1245,7 @@ const VendorRegistrationScreen = ({ navigation }) => {
                 </TouchableOpacity>
               </View>
               <View style={styles.vendorActions}>
+                {additionalBusiness && <Text style={styles.muted}>This registration is saved on this device until backend support for multiple businesses is available.</Text>}
                 {error ? (
                   <Text accessibilityRole="alert" style={styles.error}>
                     {error}
@@ -1943,6 +2047,7 @@ const AccountNavigator = () => {
     >
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         <Stack.Screen name="AccountHome" component={AccountScreen} />
+        <Stack.Screen name="MyBusinesses" component={MyBusinessesScreen} />
         <Stack.Screen name="Profile" component={ProfileScreen} />
         <Stack.Screen name="EditProfile" component={EditProfileScreen} />
         <Stack.Screen
@@ -2166,6 +2271,28 @@ const createStyles = colors =>
       overflow: 'hidden',
     },
     businessBanner: {width: '100%', height: 190, resizeMode: 'cover'},
+    myBusinessContent: {padding: 16, paddingBottom: 28, gap: 16, width: '100%', maxWidth: 620, alignSelf: 'center'},
+    myBusinessSearch: {flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, minHeight: 48},
+    myBusinessSearchInput: {flex: 1, color: colors.text, paddingVertical: 10, fontSize: 14},
+    myBusinessGrid: {flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12},
+    myBusinessCard: {width: '48%', minHeight: 235, borderRadius: 16, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, overflow: 'hidden', elevation: 2, shadowColor: '#000', shadowOpacity: 0.07, shadowRadius: 5, shadowOffset: {width: 0, height: 2}},
+    myBusinessPhotoFrame: {margin: 8, marginBottom: 0, borderRadius: 11, overflow: 'hidden'},
+    myBusinessPhoto: {width: '100%', height: 105, resizeMode: 'cover'},
+    myBusinessPlaceholder: {backgroundColor: colors.accentSurface, alignItems: 'center', justifyContent: 'center'},
+    myBusinessCardBody: {flex: 1, padding: 10, gap: 5},
+    myBusinessName: {fontSize: 14, fontWeight: '700', color: colors.text, lineHeight: 19},
+    myBusinessMeta: {fontSize: 11, color: colors.textMuted, lineHeight: 15},
+    myBusinessLocation: {flexDirection: 'row', alignItems: 'center', gap: 3},
+    myBusinessSpacer: {flex: 1},
+    myBusinessAction: {minHeight: 38, borderRadius: 9, backgroundColor: '#dc2626', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3, paddingHorizontal: 4, marginTop: 4},
+    myBusinessActionText: {fontSize: 11, fontWeight: '700', color: '#fff', textAlign: 'center'},
+    myBusinessPendingAction: {backgroundColor: colors.surfaceMuted},
+    myBusinessPendingText: {color: colors.textMuted},
+    myBusinessPendingNote: {fontSize: 10, lineHeight: 14, color: colors.textMuted, textAlign: 'center'},
+    myBusinessAdd: {backgroundColor: colors.accentSurface, borderColor: '#dc2626', borderStyle: 'dashed', justifyContent: 'center', alignItems: 'center', padding: 12, gap: 9, elevation: 0, shadowOpacity: 0},
+    myBusinessAddIcon: {width: 66, height: 66, borderRadius: 33, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', marginBottom: 4},
+    myBusinessAddTitle: {fontSize: 15, fontWeight: '700', color: colors.text, textAlign: 'center'},
+    myBusinessAddHint: {fontSize: 12, lineHeight: 17, color: colors.textMuted, textAlign: 'center'},
     menuRow: {
       padding: 16,
       flexDirection: 'row',
