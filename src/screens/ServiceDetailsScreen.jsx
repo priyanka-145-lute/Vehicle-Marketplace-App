@@ -1,8 +1,10 @@
 import {useThemeStyles} from '../theme/colors';
 import React, {useState} from 'react';
-import {Image, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View} from 'react-native';
+import {ActivityIndicator, Image, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/Ionicons';
+import {useGetMyGalleryQuery, useGetSubBusinessServicesQuery} from '../redux/api';
+import {isBusinessProfileId, mapBusinessGallery, mapSubBusinessServices} from '../data/businessServices';
 
 const ServiceDetailsScreen = ({navigation, route}) => {
   const {colors, styles} = useThemeStyles(createStyles);
@@ -13,8 +15,22 @@ const ServiceDetailsScreen = ({navigation, route}) => {
   const services = item.services || [];
   const phone = item.phone || '';
   const directionsUrl = /^https?:\/\//i.test(item.mapLink || '') ? item.mapLink : item.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(item.address)}` : '';
-  const availableServices = [...new Set(services)];
-  const galleryImages = [item.image].filter(Boolean);
+  const businessProfileId = isBusinessProfileId(item.businessProfileId) ? String(item.businessProfileId) : undefined;
+  const subServices = useGetSubBusinessServicesQuery(businessProfileId, {skip: !businessProfileId, refetchOnMountOrArgChange: true});
+  const availableServices = mapSubBusinessServices(subServices.currentData, businessProfileId);
+  const servicesLoading = Boolean(businessProfileId) && (subServices.isFetching || (!subServices.currentData && !subServices.isError));
+  const gallery = useGetMyGalleryQuery(businessProfileId, {skip: !businessProfileId, refetchOnMountOrArgChange: true});
+  const galleryLoading = Boolean(businessProfileId) && (gallery.isFetching || (!gallery.currentData && !gallery.isError));
+  const galleryImages = [...new Set(mapBusinessGallery(gallery.currentData, businessProfileId))];
+  const noImages = !galleryImages.length && !galleryLoading && !gallery.isError;
+  const galleryStatus = galleryLoading ? <ActivityIndicator accessibilityLabel="Loading gallery images" color="#ef4444" /> : gallery.isError ? <View>
+    <Text accessibilityRole="alert" style={styles.body}>Could not load gallery images.</Text>
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel="Retry gallery images" onPress={gallery.refetch} style={styles.directionsButton}><Text style={styles.directionsText}>Try Again</Text></TouchableOpacity>
+  </View> : null;
+  const serviceStatus = servicesLoading ? <ActivityIndicator accessibilityLabel="Loading available services" color="#ef4444" /> : subServices.isError ? <View>
+    <Text accessibilityRole="alert" style={styles.body}>Could not load services.</Text>
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel="Retry available services" onPress={subServices.refetch} style={styles.directionsButton}><Text style={styles.directionsText}>Try Again</Text></TouchableOpacity>
+  </View> : null;
 
   return (
     <View style={styles.container}>
@@ -49,21 +65,24 @@ const ServiceDetailsScreen = ({navigation, route}) => {
               <Text style={styles.body}>{item.description || 'No description available.'}</Text>
 
               <Text style={styles.sectionTitle}>Available Services</Text>
+              {serviceStatus}
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalList}>
-                {availableServices.map(service => (
-                  <View key={service} style={styles.serviceCard}>
-                    <View style={styles.serviceIcon}><Icon name={service === 'Washing' ? 'water-outline' : 'construct-outline'} size={23} color="#ef4444" /></View>
-                    <Text style={styles.serviceName}>{service}</Text>
+                {availableServices.map((service, index) => (
+                  <View key={index} style={styles.serviceCard}>
+                    {service.image ? <Image source={{uri: service.image}} style={styles.servicePhoto} /> : <View style={styles.serviceIcon}><Icon name="construct-outline" size={23} color="#ef4444" /></View>}
+                    <Text style={styles.serviceName}>{service.name}</Text>
+                    {!!service.description && <Text style={styles.serviceDescription}>{service.description}</Text>}
                   </View>
                 ))}
               </ScrollView>
-              {!availableServices.length && <Text style={styles.body}>No services available</Text>}
+              {!servicesLoading && !subServices.isError && !availableServices.length && <Text style={styles.body}>No services available</Text>}
 
               <Text style={styles.galleryTitle}>Our Work</Text>
+              {galleryStatus}
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalList}>
                 {galleryImages.map((image, index) => <Image key={index} source={typeof image === 'string' ? {uri: image} : image} style={styles.galleryImage} />)}
               </ScrollView>
-              {!galleryImages.length && <Text style={styles.body}>No images available</Text>}
+              {noImages && <Text style={styles.body}>No images available</Text>}
             </View>
           ) : activeTab === 'Contact' ? (
             <View style={styles.section}>
@@ -85,10 +104,13 @@ const ServiceDetailsScreen = ({navigation, route}) => {
           ) : (
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>Images</Text>
-              {galleryImages.map((image, index) => (
-                <Image key={index} accessibilityLabel={`${item.name || 'Workshop'} photo ${index + 1}`} source={typeof image === 'string' ? {uri: image} : image} style={styles.sectionImage} />
-              ))}
-              {!galleryImages.length && <Text style={styles.body}>No images available</Text>}
+              {galleryStatus}
+              <View style={styles.sectionImagesGrid}>
+                {galleryImages.map((image, index) => (
+                  <Image key={index} accessibilityLabel={`${item.name || 'Workshop'} photo ${index + 1}`} source={typeof image === 'string' ? {uri: image} : image} style={styles.sectionImage} />
+                ))}
+              </View>
+              {noImages && <Text style={styles.body}>No images available</Text>}
             </View>
           )}
         </View>
@@ -129,13 +151,16 @@ const createStyles = colors => StyleSheet.create({
   tabText: {fontSize: 13, fontWeight: '600', color: colors.textMuted},
   activeTabText: {color: '#ef4444'},
   section: {paddingHorizontal: 18, paddingTop: 20},
-  sectionImage: {width: '100%', height: 140, borderRadius: 14, resizeMode: 'cover', backgroundColor: colors.surfaceMuted, marginBottom: 16},
+  sectionImagesGrid: {flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between'},
+  sectionImage: {width: '48%', height: 140, borderRadius: 14, resizeMode: 'cover', backgroundColor: colors.surfaceMuted, marginBottom: 16},
   sectionTitle: {fontSize: 17, fontWeight: '800', color: colors.text, marginBottom: 12, marginTop: 5},
   body: {fontSize: 13, lineHeight: 21, color: colors.textMuted, marginBottom: 18},
   horizontalList: {gap: 10, paddingRight: 18, paddingBottom: 4},
   serviceCard: {width: 112, minHeight: 112, padding: 12, borderRadius: 16, backgroundColor: colors.surfaceMuted, alignItems: 'center', justifyContent: 'center'},
   serviceIcon: {width: 40, height: 40, borderRadius: 12, backgroundColor: colors.accentSurface, alignItems: 'center', justifyContent: 'center'},
   serviceName: {fontSize: 12, lineHeight: 16, fontWeight: '700', color: colors.text, textAlign: 'center', marginTop: 9},
+  servicePhoto: {width: '100%', height: 64, borderRadius: 10, resizeMode: 'cover'},
+  serviceDescription: {fontSize: 11, lineHeight: 16, color: colors.textMuted, textAlign: 'center', marginTop: 5},
   galleryTitle: {fontSize: 17, fontWeight: '800', color: colors.text, marginBottom: 12, marginTop: 22},
   galleryImage: {width: 170, height: 110, borderRadius: 14, backgroundColor: colors.surfaceMuted},
   contactRow: {minHeight: 76, borderBottomWidth: 1, borderBottomColor: colors.border, flexDirection: 'row', alignItems: 'center'},

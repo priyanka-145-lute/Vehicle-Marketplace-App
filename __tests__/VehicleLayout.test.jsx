@@ -17,7 +17,7 @@ jest.mock('../src/components/VehicleCard', () => 'VehicleCard');
 jest.mock('../src/components/TopVehicleCard', () => 'TopVehicleCard');
 jest.mock('react-native-vector-icons/Ionicons', () => 'Icon');
 jest.mock('../src/hooks/useVehicleListings', () => ({__esModule: true, default: () => {
-  const {CARS, TWO_WHEELERS, OTHER_VEHICLES} = require('../src/data/vehicleCatalog');
+  const {CARS, TWO_WHEELERS, OTHER_VEHICLES} = require('../__fixtures__/vehicleListings');
   return {vehicles: [...CARS, ...TWO_WHEELERS, ...OTHER_VEHICLES], isLoading: false, isError: false};
 }}));
 

@@ -1,14 +1,16 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import {useSelector} from 'react-redux';
 import Icon from 'react-native-vector-icons/Ionicons';
 import NetworkVehicleImage from '../components/NetworkVehicleImage';
 import LocationFields from '../components/LocationFields';
-import {BASE_URL, useDeleteGalleryImageMutation, useGetBusinessProfileQuery, useGetMyGalleryQuery, useSaveBusinessDetailsMutation, useSaveGalleryMutation} from '../redux/api';
+import {BASE_URL, useDeleteGalleryImageMutation, useGetBusinessProfileQuery, useGetMyGalleryQuery, useGetSubBusinessServicesQuery, useSaveBusinessDetailsMutation, useSaveBusinessServiceMutation, useSaveGalleryMutation} from '../redux/api';
+import {getBusinessBannerUrl, isBusinessProfileId, mapSubBusinessServices} from '../data/businessServices';
 import {useThemeStyles} from '../theme/colors';
 
 const EMPTY_SERVICE = {name: '', description: '', image: ''};
-const EMPTY_BUSINESS = {name: '', address: '', city: '', area: '', district: '', mapLink: '', shortDescription: '', longDescription: '', image: ''};
+const EMPTY_BUSINESS = {name: '', address: '', city: '', district: '', pincode: '', mapLink: '', shortDescription: '', longDescription: '', image: ''};
 const SECTIONS = {
   VendorBusinessDetails: {title: 'Business Details', icon: 'storefront-outline', empty: EMPTY_BUSINESS},
   VendorServices: {title: 'Services', icon: 'construct-outline', empty: []},
@@ -16,13 +18,32 @@ const SECTIONS = {
 };
 const SETUP_OPTIONS = [
   {name: 'VendorBusinessProfile', title: 'Business Profile', icon: 'person-outline'},
-  ...Object.entries(SECTIONS).map(([name, {title, icon}]) => ({name, title: `Add ${title}`, icon})),
+  ...Object.entries(SECTIONS).filter(([name]) => name !== 'VendorBusinessDetails').map(([name, {title, icon}]) => ({name, title: `Add ${title}`, icon})),
 ];
 const MAX_IMAGES = 10;
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-const isTextRecord = (record, template) => record && Object.keys(template).every(key => typeof record[key] === 'string');
 const isRemoteImage = uri => /^https?:\/\//i.test(uri);
 const galleryImageUrl = path => isRemoteImage(path) ? path : `${BASE_URL.replace(/\/api\/$/, '/')}${path.replace(/^\/+/, '')}`;
+const galleryErrorLabel = error => {
+  const status = error?.status;
+  if (Number.isInteger(status) && status >= 100 && status <= 599) {
+    return status >= 200 && status < 300 ? `HTTP ${status} - Unexpected API response` : `HTTP ${status}`;
+  }
+  if (status === 'FETCH_ERROR') {return 'Network error';}
+  if (status === 'TIMEOUT_ERROR') {return 'Request timed out';}
+  if (status === 'PARSING_ERROR') {return 'Invalid JSON response';}
+  return 'Request failed';
+};
+const businessText = value => value == null ? '' : String(value);
+const mapBusinessDetails = business => {
+  return {
+    name: businessText(business.BusinessName), address: businessText(business.BusinessAddress),
+    city: businessText(business.City), district: businessText(business.District), pincode: businessText(business.Pincode),
+    mapLink: businessText(business.MapLink), shortDescription: businessText(business.ShortDescription),
+    longDescription: businessText(business.LongDescription),
+    image: getBusinessBannerUrl(business.BannerImage),
+  };
+};
 
 function imageUpload(uri) {
   const name = uri.split('/').pop();
@@ -55,7 +76,9 @@ async function selectImages(limit) {
 
 export default function VendorSetup({route, navigation, accountId, Page, Button}) {
   const {colors, styles} = useThemeStyles(createStyles);
+  const sessionUserId = useSelector(state => state.auth.session?.userId);
   const [saveBusinessDetails] = useSaveBusinessDetailsMutation();
+  const [saveBusinessService] = useSaveBusinessServiceMutation();
   const [saveGallery] = useSaveGalleryMutation();
   const [deleteGalleryImage] = useDeleteGalleryImageMutation();
   const section = SECTIONS[route.name];
@@ -66,35 +89,57 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [service, setService] = useState(null);
+  const [changingLocation, setChangingLocation] = useState(false);
+  const [detailsSaved, setDetailsSaved] = useState(false);
+  const openedBusinessEdit = useRef(false);
   const working = useRef(false);
   const isImages = route.name === 'VendorImages';
   const isServices = route.name === 'VendorServices';
-  const galleryProfile = useGetBusinessProfileQuery(undefined, {
-    skip: !isImages || !accountId,
+  const isBusinessDetails = route.name === 'VendorBusinessDetails';
+  const businessProfile = useGetBusinessProfileQuery(undefined, {
+    skip: (!isImages && !isServices && !isBusinessDetails) || !accountId,
     refetchOnMountOrArgChange: true,
   });
-  const gallery = useGetMyGalleryQuery(undefined, {skip: !isImages || !accountId, refetchOnMountOrArgChange: true});
-  const uploadedImages = (gallery.currentData?.data ?? [])
-    .filter(item => typeof item?.imagePath === 'string' && item.imagePath.trim())
+  const profile = businessProfile.currentData;
+  const business = (isBusinessDetails || isServices || isImages) && profile?.success === true && Array.isArray(profile.data)
+    ? profile.data.find(item => isBusinessProfileId(item?.BusinessProfileID) &&
+      (sessionUserId == null || item.UserID == null || String(item.UserID) === String(sessionUserId))) : undefined;
+  const savedBusiness = business ? mapBusinessDetails(business) : undefined;
+  const lastVerifiedBusiness = isBusinessDetails && businessProfile.isError &&
+    sessionUserId != null && business?.UserID != null && String(business.UserID) === String(sessionUserId);
+  // Business Profile now opens this screen directly in edit mode. Only start
+  // the edit once, after a successful lookup, so save/retry cannot reopen it.
+  useEffect(() => {
+    if (isBusinessDetails && !openedBusinessEdit.current && !businessProfile.isFetching && !businessProfile.isError && savedBusiness) {
+      openedBusinessEdit.current = true;
+      setData(savedBusiness);
+      setChangingLocation(!savedBusiness.city || !savedBusiness.pincode);
+    }
+  }, [isBusinessDetails, businessProfile.isFetching, businessProfile.isError, savedBusiness]);
+  const serviceProfileId = isServices && business && !businessProfile.isError ? String(business.BusinessProfileID) : undefined;
+  const subServices = useGetSubBusinessServicesQuery(serviceProfileId, {skip: !serviceProfileId || !accountId, refetchOnMountOrArgChange: true});
+  const serviceRows = mapSubBusinessServices(subServices.currentData, serviceProfileId);
+  const servicesLoading = businessProfile.isFetching || (serviceProfileId && (subServices.isFetching || (!subServices.currentData && !subServices.isError)));
+  const galleryProfileId = isImages && business && !businessProfile.isError ? String(business.BusinessProfileID) : undefined;
+  const gallery = useGetMyGalleryQuery(galleryProfileId, {skip: !galleryProfileId || !accountId, refetchOnMountOrArgChange: true});
+  const galleryLoading = isImages && (businessProfile.isFetching || (!profile && !businessProfile.isError) || Boolean(galleryProfileId && (gallery.isFetching || (!gallery.currentData && !gallery.isError))));
+  const galleryReady = Boolean(galleryProfileId) && !galleryLoading && !gallery.isError;
+  const uploadedImages = (galleryProfileId && Array.isArray(gallery.currentData?.data) ? gallery.currentData.data : [])
+    .filter(item => typeof item?.imagePath === 'string' && item.imagePath.trim() && (item.businessProfileID == null || String(item.businessProfileID) === galleryProfileId))
     .map(item => ({uri: galleryImageUrl(item.imagePath.trim()), id: item.galleryID}));
   const galleryImages = isImages && data ? [...uploadedImages, ...data.map(uri => ({uri}))] : [];
 
   useEffect(() => {
-    if (!storageKey) {return;}
+    if (!storageKey || !isImages) {return;}
     let active = true;
     AsyncStorage.getItem(storageKey).then(raw => {
-      let value = raw === null ? section.empty : JSON.parse(raw);
-      if (!isImages && !isServices && value && typeof value === 'object' && !Array.isArray(value)) {
-        value = {district: '', address: '', city: '', area: '', mapLink: '', ...value};
-      }
-      const valid = isImages ? Array.isArray(value) && value.every(uri => typeof uri === 'string')
-        : isServices ? Array.isArray(value) && value.every(row => isTextRecord(row, EMPTY_SERVICE))
-        : isTextRecord(value, EMPTY_BUSINESS);
+      const value = raw === null ? section.empty : JSON.parse(raw);
+      const valid = Array.isArray(value) && value.every(uri => typeof uri === 'string');
       if (!valid) {throw new Error('Invalid vendor setup');}
-      if (active) {setData(isImages ? value.filter(uri => !isRemoteImage(uri)) : value);}
+      if (active) {setData(value.filter(uri => !isRemoteImage(uri)));}
     }).catch(() => {if (active) {setLoadFailed(true);}});
     return () => {active = false;};
-  }, [storageKey, section, isImages, isServices, retry]);
+  }, [storageKey, section, isImages, retry]);
 
   const run = async (action, failureMessage) => {
     if (working.current) {return;}
@@ -130,6 +175,14 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
   );
   const image = (uri, style) => <NetworkVehicleImage uri={uri} fallbackUri={uri} style={style} />;
   const updateBanner = uri => setData(current => ({...current, image: uri}));
+  const updateBusinessLocation = locationDetails => setData(current => {
+    const city = locationDetails.cityName || '';
+    let district = current.district;
+    if (city && city.toLowerCase() !== current.city.toLowerCase()) {
+      district = city.toLowerCase() === savedBusiness?.city.toLowerCase() ? savedBusiness.district : '';
+    }
+    return {...current, locationDetails, city, pincode: locationDetails.pincode || '', district};
+  });
   const imageField = (uri, label, update) => (
     <View style={styles.field}>
       {uri ? image(uri, styles.banner) : null}
@@ -140,12 +193,31 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
   const saveService = () => {
     const name = service.name.trim();
     if (!name) {setError('Enter a service name.'); return;}
-    const row = {name, description: service.description.trim(), image: service.image};
-    save(service.index === data.length ? [...data, row] : data.map((item, index) => index === service.index ? row : item), () => setService(null));
+    if (service.image && isRemoteImage(service.image)) {setError('Please select an image from your device.'); return;}
+    run(async () => {
+      // Read the current authenticated profile before uploading, not a cached empty response.
+      const profile = await businessProfile.refetch().unwrap();
+      const business = profile?.success === true && Array.isArray(profile.data) ? profile.data.find(item => {
+        const id = item?.BusinessProfileID;
+        return isBusinessProfileId(id) &&
+          (sessionUserId == null || item.UserID == null || String(item.UserID) === String(sessionUserId));
+      }) : undefined;
+      if (!business) {throw new Error('A business profile is required to save services.');}
+      const description = service.description.trim();
+      const body = new FormData();
+      body.append('BusinessProfileID', String(business.BusinessProfileID));
+      body.append('ServicesName', name);
+      body.append('Short_description', description);
+      if (service.image) {body.append('ServiceImageFile', imageUpload(service.image));}
+      const response = await saveBusinessService(body).unwrap();
+      if (response?.status !== true) {throw new Error(response?.message || 'Could not save your service.');}
+      // SaveBusinessService invalidates the backend query, which reloads the saved rows.
+      setService(null);
+    });
   };
   const saveImages = () => {
     if (!data.length) {save(data, navigation.goBack); return;}
-    const profileId = galleryProfile.currentData?.data[0]?.BusinessProfileID;
+    const profileId = galleryProfileId;
     if (!profileId) {setError('A business profile is required to upload gallery images.'); return;}
 
     run(async () => {
@@ -174,21 +246,23 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
     ]);
   };
   const saveBusiness = () => {
-    const {image: banner, locationDetails} = data;
+    if (businessProfile.isError || businessProfile.isFetching || !savedBusiness) {
+      setError('Could not verify your business profile. Please try again.');
+      return;
+    }
+    const {image: banner} = data;
     const next = {
       ...data, name: data.name.trim(), address: data.address.trim(),
-      city: data.city.trim(), area: data.area.trim(), district: data.district.trim(),
+      city: data.city.trim(), district: data.district.trim(), pincode: data.pincode.trim(),
       mapLink: data.mapLink.trim(), shortDescription: data.shortDescription.trim(),
       longDescription: data.longDescription.trim(),
     };
-    if (!next.name) {setError('Enter a business name.'); return;}
     if (next.mapLink && !/^https?:\/\/[^\s/?#]+(?:[/?#][^\s]*)?$/i.test(next.mapLink)) {
       setError('Enter a valid map link starting with https:// or http://.');
       return;
     }
-    const pincode = locationDetails?.pincode?.trim() || '';
-    if (!next.address || !next.city || !next.district || !/^\d{6}$/.test(pincode)) {
-      setError('Enter the address and district, then select a city and area with a valid pincode.');
+    if (next.pincode && !/^\d{6}$/.test(next.pincode)) {
+      setError('Select a location with a valid pincode.');
       return;
     }
 
@@ -196,19 +270,22 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
       const body = new FormData();
       const fields = {
         BusinessName: next.name, BusinessAddress: next.address, MapLink: next.mapLink,
-        City: next.city, District: next.district, Pincode: pincode,
+        City: next.city, District: next.district, Pincode: next.pincode,
         ShortDescription: next.shortDescription, LongDescription: next.longDescription,
+        BusinessProfileID: String(business.BusinessProfileID),
       };
       for (const [key, value] of Object.entries(fields)) {body.append(key, value);}
-      if (banner) {body.append('BannerFile', imageUpload(banner));}
+      if (banner && !isRemoteImage(banner)) {body.append('BannerFile', imageUpload(banner));}
       const response = await saveBusinessDetails(body).unwrap();
       const result = response?.data?.[0];
       if (response?.success !== true || (result?.Status != null && result.Status !== 1)) {
         throw new Error(result?.Message || (response?.success === false ? response.message : '') || 'Could not save business details.');
       }
-      await AsyncStorage.setItem(storageKey, JSON.stringify(next));
-      setData(next);
-      navigation.goBack();
+      // Show the refreshed backend values rather than a locally saved draft.
+      setDetailsSaved(true);
+      setData(undefined);
+      setChangingLocation(false);
+      await businessProfile.refetch();
     });
   };
 
@@ -228,42 +305,69 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
           : loadFailed ? <>
             <Text accessibilityRole="alert" style={styles.error}>Could not load {section.title.toLowerCase()}.</Text>
             <Button title="Try Again" onPress={() => {setLoadFailed(false); setRetry(value => value + 1);}} />
-          </> : data === undefined ? <ActivityIndicator accessibilityLabel={`Loading ${section.title.toLowerCase()}`} color="#ef4444" />
+          </> : isBusinessDetails && data === undefined ? (
+            businessProfile.isFetching || (!profile && !businessProfile.isError) ? <ActivityIndicator accessibilityLabel="Loading business details" color="#ef4444" /> : (businessProfile.isError && !lastVerifiedBusiness) || !savedBusiness ? <>
+              <Text accessibilityRole="alert" style={styles.error}>{businessProfile.isError ? 'Could not load business details.' : 'No business profile found.'}</Text>
+              <Button title="Try Again" onPress={businessProfile.refetch} />
+            </> : <>
+              {lastVerifiedBusiness && <>
+                <Text accessibilityRole="alert" style={styles.error}>{detailsSaved ? 'Business details saved. Latest details could not be refreshed. Showing last loaded details.' : 'Latest details could not be refreshed. Showing last loaded details.'}</Text>
+                <Button title="Try Again" onPress={businessProfile.refetch} />
+              </>}
+              <View style={[styles.card, styles.form]}>
+                {savedBusiness.image ? image(savedBusiness.image, styles.banner) : null}
+                {[
+                  ['Business name', 'name'], ['Address', 'address'], ['Map link', 'mapLink'],
+                  ['City', 'city'], ['District', 'district'], ['Pincode', 'pincode'],
+                  ['Short description', 'shortDescription'], ['Long description', 'longDescription'],
+                ].map(([label, key]) => <View key={key} style={styles.field}>
+                  <Text style={styles.label}>{label}</Text>
+                  <Text style={styles.note}>{savedBusiness[key] || 'Not added'}</Text>
+                </View>)}
+              </View>
+              <Button title="Edit" disabled={busy || businessProfile.isError} onPress={() => {setError(''); setDetailsSaved(false); setData(savedBusiness); setChangingLocation(!savedBusiness.city || !savedBusiness.pincode);}} />
+            </>
+          ) : data === undefined && !isServices ? <ActivityIndicator accessibilityLabel={`Loading ${section.title.toLowerCase()}`} color="#ef4444" />
           : isImages ? <>
-            {gallery.isFetching && <ActivityIndicator accessibilityLabel="Loading gallery" color="#ef4444" />}
-            {gallery.isError ? <>
+            {galleryLoading ? <ActivityIndicator accessibilityLabel="Loading gallery" color="#ef4444" /> : businessProfile.isError || !galleryProfileId ? <>
+              <Text accessibilityRole="alert" style={styles.error}>{businessProfile.isError ? 'Could not load your business profile.' : 'A business profile is required to load gallery images.'}</Text>
+              <Button title="Try Again" onPress={businessProfile.refetch} />
+            </> : gallery.isError ? <>
               <Text accessibilityRole="alert" style={styles.error}>Could not load your gallery images.</Text>
+              <Text accessibilityLabel="Gallery API error status" style={styles.note}>{galleryErrorLabel(gallery.error)}</Text>
               <Button title="Retry Gallery" onPress={gallery.refetch} />
-            </> : !gallery.isFetching && !galleryImages.length && <Text style={styles.note}>No images added yet.</Text>}
+            </> : !galleryImages.length && <Text style={styles.note}>No images added yet.</Text>}
             <View style={styles.grid}>
               {galleryImages.map(({uri, id}, index) => <View key={id > 0 ? `gallery:${id}` : uri} style={styles.tile}>
                 {image(uri, styles.tileImage)}
-                {(id > 0 || !isRemoteImage(uri)) && <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Remove image ${index + 1}`} disabled={busy || (id > 0 && (gallery.isFetching || gallery.isError))} onPress={() => removeGalleryImage({id, uri})} style={styles.removeImage}>
+                {(id > 0 || !isRemoteImage(uri)) && <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Remove image ${index + 1}`} disabled={busy || (id > 0 && !galleryReady)} onPress={() => removeGalleryImage({id, uri})} style={styles.removeImage}>
                   <Icon name="close" size={17} color="#b91c1c" />
                 </TouchableOpacity>}
               </View>)}
             </View>
-            {outline('Add image', 'add-outline', () => addImages(MAX_IMAGES - galleryImages.length, images => setData(current => [...current, ...images])), busy || gallery.isFetching || gallery.isError || galleryImages.length >= MAX_IMAGES)}
-            {galleryProfile.isError && <>
-              <Text accessibilityRole="alert" style={styles.error}>Could not load your business profile.</Text>
-              <Button title="Try Again" onPress={galleryProfile.refetch} />
-            </>}
-            <Button title="Save Images" disabled={busy || gallery.isFetching || gallery.isError || galleryProfile.isFetching || galleryProfile.isError} onPress={saveImages} />
+            {outline('Add image', 'add-outline', () => addImages(MAX_IMAGES - galleryImages.length, images => setData(current => [...current, ...images])), busy || !galleryReady || galleryImages.length >= MAX_IMAGES)}
+            <Button title="Save Images" disabled={busy || !galleryReady} onPress={saveImages} />
           </> : isServices ? <>
-            {!data.length && !service && <Text style={styles.note}>No services added yet.</Text>}
-            {data.map((item, index) => <View key={index} style={[styles.card, styles.serviceRow]}>
+            {servicesLoading ? <ActivityIndicator accessibilityLabel="Loading business services" color="#ef4444" /> : businessProfile.isError || !serviceProfileId ? <>
+              <Text accessibilityRole="alert" style={styles.error}>{businessProfile.isError ? 'Could not load your business profile.' : 'A business profile is required to save services.'}</Text>
+              <Button title="Retry Business Profile" onPress={businessProfile.refetch} />
+            </> : subServices.isError ? <>
+              <Text accessibilityRole="alert" style={styles.error}>Could not load your services.</Text>
+              <Button title="Retry Services" onPress={subServices.refetch} />
+            </> : !serviceRows.length && !service ? <Text style={styles.note}>No services added yet.</Text> : null}
+            {serviceRows.map((item, index) => <View key={index} style={[styles.card, styles.serviceRow]}>
               {item.image ? image(item.image, styles.serviceImage) : null}
               <View style={styles.flex}><Text style={styles.label}>{item.name}</Text><Text style={styles.note}>{item.description}</Text></View>
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Edit ${item.name}`} disabled={busy} style={styles.iconButton} onPress={() => {setError(''); setService({...item, index});}}><Icon name="create-outline" size={20} color={colors.text} /></TouchableOpacity>
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Remove ${item.name}`} disabled={busy || Boolean(service)} style={styles.iconButton} onPress={() => save(data.filter((_, position) => position !== index), () => {})}><Icon name="trash-outline" size={20} color={colors.text} /></TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Edit ${item.name}`} disabled={busy} style={styles.iconButton} onPress={() => setError('Editing a published service requires a backend update API.')}><Icon name="create-outline" size={20} color={colors.text} /></TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Remove ${item.name}`} disabled={busy || Boolean(service)} style={styles.iconButton} onPress={() => setError('Removing a published service requires a backend delete API.')}><Icon name="trash-outline" size={20} color={colors.text} /></TouchableOpacity>
             </View>)}
             {service ? <View style={[styles.card, styles.form]}>
               {imageField(service.image, 'service image', uri => setService(current => ({...current, image: uri})))}
               {field('Service name', service.name, name => setService(current => ({...current, name})), {maxLength: 80})}
               {field('Short description', service.description, description => setService(current => ({...current, description})), {multiline: true, maxLength: 120})}
-              <Button title={service.index === data.length ? 'Save Service' : 'Save Changes'} disabled={busy} onPress={saveService} />
+              <Button title="Save Service" disabled={busy || businessProfile.isFetching || businessProfile.isError} onPress={saveService} />
               {outline('Cancel', null, () => {setError(''); setService(null);})}
-            </View> : outline('Add service', 'add-outline', () => {setError(''); setService({...EMPTY_SERVICE, index: data.length});})}
+            </View> : outline('Add service', 'add-outline', () => {setError(''); setService({...EMPTY_SERVICE});}, busy || !serviceProfileId || Boolean(servicesLoading))}
           </> : <>
             <View style={[styles.card, styles.form]}>
               {data.image ? <View>
@@ -272,22 +376,23 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
                   <TouchableOpacity accessibilityRole="button" accessibilityLabel="Change banner image" disabled={busy} onPress={() => addImages(1, ([uri]) => updateBanner(uri))} style={[styles.iconButton, styles.bannerAction]}>
                     <Icon name="create-outline" size={22} color="#222" />
                   </TouchableOpacity>
-                  <TouchableOpacity accessibilityRole="button" accessibilityLabel="Remove banner image" disabled={busy} onPress={() => updateBanner('')} style={[styles.iconButton, styles.bannerAction]}>
+                  {!isRemoteImage(data.image) && <TouchableOpacity accessibilityRole="button" accessibilityLabel="Remove banner image" disabled={busy} onPress={() => updateBanner(savedBusiness?.image || '')} style={[styles.iconButton, styles.bannerAction]}>
                     <Icon name="trash-outline" size={22} color="#b91c1c" />
-                  </TouchableOpacity>
+                  </TouchableOpacity>}
                 </View>
               </View> : imageField('', 'banner image', updateBanner)}
               {field('Business name', data.name, name => setData(current => ({...current, name})), {maxLength: 80})}
               {field('Address', data.address, address => setData(current => ({...current, address})), {multiline: true, maxLength: 300})}
               {field('Map link', data.mapLink, mapLink => setData(current => ({...current, mapLink})), {placeholder: 'https://maps.google.com/...', keyboardType: 'url', autoCapitalize: 'none', autoCorrect: false, maxLength: 2048})}
-              {!data.locationDetails?.cityId && (data.city || data.area) ? <Text style={styles.note}>Saved location: {[data.city, data.area].filter(Boolean).join(', ')}</Text> : null}
-              <LocationFields cityAreaOnly value={data.locationDetails} disabled={busy} onChange={locationDetails => setData(current => ({...current, locationDetails, city: locationDetails.cityName || '', area: locationDetails.areaName || ''}))} />
+              <View style={styles.field}><Text style={styles.label}>City</Text><Text style={styles.note}>{data.city || 'Not added'}</Text></View>
               {field('District', data.district, district => setData(current => ({...current, district})), {maxLength: 80})}
-              {data.locationDetails?.pincode ? <Text style={styles.note}>Pincode: {data.locationDetails.pincode}</Text> : null}
+              <View style={styles.field}><Text style={styles.label}>Pincode</Text><Text style={styles.note}>{data.pincode || 'Not added'}</Text></View>
+              {changingLocation ? <LocationFields value={data.locationDetails} disabled={busy} onChange={updateBusinessLocation} /> : outline('Change location', 'location-outline', () => setChangingLocation(true))}
               {field('Short description', data.shortDescription, shortDescription => setData(current => ({...current, shortDescription})), {multiline: true, maxLength: 120})}
               {field('Long description', data.longDescription, longDescription => setData(current => ({...current, longDescription})), {multiline: true, maxLength: 1000})}
             </View>
-            <Button title="Save Business Details" disabled={busy} onPress={saveBusiness} />
+            <Button title="Save Business Details" disabled={busy || businessProfile.isFetching || businessProfile.isError || !savedBusiness} onPress={saveBusiness} />
+            {outline('Cancel', null, () => {setData(undefined); setChangingLocation(false); setError('');})}
           </>}
         {busy && <ActivityIndicator accessibilityLabel="Working" color="#ef4444" />}
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}

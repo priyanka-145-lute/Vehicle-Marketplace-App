@@ -1,5 +1,5 @@
 import {useThemeStyles} from '../theme/colors';
-import React, {useContext, useMemo, useState} from 'react';
+import React, {useContext, useEffect, useMemo, useState} from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -19,14 +19,38 @@ import SearchBar from '../components/SearchBar';
 import BannerSlider from '../components/BannerSlider';
 import CategoryCard from '../components/CategoryCard';
 
-import {categoryData} from '../data/dummyData';
-import {getVehicleType, vehicleImageUrl} from '../data/latestVehicles';
-import {useGetHomeVehicleCategoriesQuery, useGetServiceVehicleTypesQuery} from '../redux/api';
+import {getVehicleType, VEHICLE_TYPE_IDS} from '../data/latestVehicles';
+import {useGetHomeVehicleCategoriesQuery, useGetDashboardServicesQuery} from '../redux/api';
 import {AccountLogoutContext} from './AccountScreens';
 import {useTheme} from '../context/ThemeContext';
 
 const SAVED_SEARCHES_KEY = 'vehicle-saved-searches';
-const serviceTemplates = categoryData.filter(item => item.type === 'services');
+const SERVICE_REFRESH_MS = 15000;
+const vehicleCategoryImages = {
+  '2wheeler': require('../assets/images/categories/two-wheeler.jpg'),
+  '4wheeler': require('../assets/images/categories/four-wheeler.jpg'),
+  other: require('../assets/images/categories/commercial-vehicle.jpg'),
+};
+const serviceCategoryImages = {
+  '2wheeler': require('../assets/images/categories/two-wheeler-services.jpg'),
+  '4wheeler': require('../assets/images/categories/four-wheeler-services.jpg'),
+  other: require('../assets/images/categories/commercial-vehicle-services.jpg'),
+};
+
+const serviceErrorLabel = error => {
+  const status = error?.status;
+  if (Number.isInteger(status) && status >= 100 && status <= 599) {
+    return status >= 200 && status < 300 ? `HTTP ${status} - Unexpected API response` : `HTTP ${status}`;
+  }
+  switch (status) {
+    case 'FETCH_ERROR': return 'Network error (FETCH_ERROR)';
+    case 'TIMEOUT_ERROR': return 'Request timed out (TIMEOUT_ERROR)';
+    case 'PARSING_ERROR': return Number.isInteger(error.originalStatus) && error.originalStatus >= 100 && error.originalStatus <= 599
+      ? `HTTP ${error.originalStatus} - Invalid JSON response (PARSING_ERROR)` : 'Invalid JSON response (PARSING_ERROR)';
+    case 'CUSTOM_ERROR': return 'Request error (CUSTOM_ERROR)';
+    default: return 'Request failed (status unavailable)';
+  }
+};
 
 const HomeScreen = ({navigation}) => {
   const {styles} = useThemeStyles(createStyles);
@@ -34,30 +58,42 @@ const HomeScreen = ({navigation}) => {
   const logout = useContext(AccountLogoutContext);
   const {isDark} = useTheme();
   const [search, setSearch] = useState('');
+  const [homeFocused, setHomeFocused] = useState(() => navigation.isFocused?.() ?? true);
   const {data, isLoading, isError, refetch} = useGetHomeVehicleCategoriesQuery();
-  const {currentData: serviceData, isLoading: servicesLoading, isError: servicesError, refetch: retryServices} = useGetServiceVehicleTypesQuery();
+  const {currentData: serviceData, isLoading: servicesLoading, isError: servicesError, error: servicesErrorDetail, refetch: retryServices} = useGetDashboardServicesQuery(undefined, {
+    refetchOnMountOrArgChange: true,
+    pollingInterval: homeFocused ? SERVICE_REFRESH_MS : 0,
+  });
+  useEffect(() => {
+    const unsubscribeFocus = navigation.addListener?.('focus', () => {
+      setHomeFocused(true);
+      retryServices?.();
+    });
+    const unsubscribeBlur = navigation.addListener?.('blur', () => setHomeFocused(false));
+    return () => {unsubscribeFocus?.(); unsubscribeBlur?.();};
+  }, [navigation, retryServices]);
   const vehicleCategories = useMemo(() => data?.success === true && Array.isArray(data.data)
     ? data.data.filter(item => item?.VEHICLETYPEID != null && getVehicleType(item.VEHICLETYPENAME)).map(item => ({
       ...item,
       id: `vehicle-category-${item.VEHICLETYPEID}`,
       title: item.VEHICLETYPENAME,
       subtitle: item.DESCRIPTION,
-      image: item.ICONPATH,
+      image: vehicleCategoryImages[getVehicleType(item.VEHICLETYPENAME)],
       type: getVehicleType(item.VEHICLETYPENAME),
     })) : [], [data]);
   const serviceCategories = useMemo(() => {
     if (servicesError || serviceData?.success !== true || !Array.isArray(serviceData.data)) {return [];}
-    return serviceTemplates.flatMap(template => {
-      const type = getVehicleType(template.title.replace(/\s+Services$/i, ''));
-      const item = serviceData.data.find(row => row && Number.isSafeInteger(Number(row.VEHICLETYPEID)) && Number(row.VEHICLETYPEID) > 0 && getVehicleType(row.VEHICLETYPENAME) === type);
-      return item ? [{
-        ...template,
+    return serviceData.data.filter(item => item && Number.isSafeInteger(Number(item.VEHICLETYPEID)) && Number(item.VEHICLETYPEID) > 0 && typeof item.VEHICLETYPESERVICES === 'string' && item.VEHICLETYPESERVICES.trim()).map(item => {
+      const type = Object.keys(VEHICLE_TYPE_IDS).find(key => VEHICLE_TYPE_IDS[key] === Number(item.VEHICLETYPEID))
+        ?? getVehicleType(item.VEHICLETYPESERVICES.trim().replace(/\s+services+$/i, ''));
+      return {
         id: `service-category-${item.VEHICLETYPEID}`,
         VEHICLETYPEID: item.VEHICLETYPEID,
-        title: `${item.VEHICLETYPENAME.trim().replace(/-/g, ' ')} Services`,
+        title: item.VEHICLETYPESERVICES,
         subtitle: typeof item.DESCRIPTION === 'string' ? item.DESCRIPTION : '',
-        image: vehicleImageUrl(item.VEHICLETYPEICONPATH) || template.image,
-      }] : [];
+        type: 'services',
+        image: serviceCategoryImages[type],
+      };
     });
   }, [serviceData, servicesError]);
   const filteredCategories = useMemo(() => {
@@ -122,6 +158,7 @@ const HomeScreen = ({navigation}) => {
           {servicesLoading ? <ActivityIndicator accessibilityLabel="Loading service categories" color="#ef4444" style={styles.categoryStatus} /> : servicesError ? (
             <View style={styles.categoryStatus}>
               <Text style={styles.statusText}>Could not load service categories.</Text>
+              <Text style={styles.statusText} accessibilityLabel="Service API error status">{serviceErrorLabel(servicesErrorDetail)}</Text>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel="Retry service categories" onPress={retryServices} style={styles.retryButton}>
                 <Text style={styles.statusText}>Try Again</Text>
               </TouchableOpacity>

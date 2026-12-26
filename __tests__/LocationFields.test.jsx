@@ -95,3 +95,55 @@ test.each([{success: false}, {success: true, data: [null]}])('reports invalid re
   expect(button(tree, 'Retry Country').props.disabled).toBe(true);
   await act(async () => tree.unmount());
 });
+
+test('Area shows only the selected city\'s areas even when the API returns every city', async () => {
+  // Master/AreaName ignores cityid and returns Nagpur's (CityID 1) areas for any city.
+  useGetBusinessCitiesQuery.mockReturnValue(result([{CityID: 1, CityName: 'Nagpur'}, {CityID: 172, CityName: 'Pune'}]));
+  useGetAreasQuery.mockReturnValue(result([
+    {AreaID: 10, AreaName: 'Ayodhya Nagar', Pincode: '440024', CityID: 1},
+    {AreaID: 11, AreaName: 'Besa', Pincode: '440037', CityID: 1},
+    {AreaID: 20, AreaName: 'Kothrud', Pincode: '411038', CityID: 172},
+  ]));
+  const areaNames = tree => tree.root.findAllByType(TouchableOpacity).map(node => node.props.accessibilityLabel).filter(label => label?.startsWith('Area: '));
+  let tree;
+  await act(async () => {tree = create(<Form cityAreaOnly />);});
+  await press(tree, 'Select City');
+  await press(tree, 'City: Pune');
+  await press(tree, 'Select Area');
+  expect(areaNames(tree)).toEqual(['Area: Kothrud']);
+  await press(tree, 'Select City');
+  await press(tree, 'City: Nagpur');
+  await press(tree, 'Select Area');
+  expect(areaNames(tree)).toEqual(['Area: Ayodhya Nagar', 'Area: Besa']);
+  useGetAreasQuery.mockReturnValue(result([{AreaID: 10, AreaName: 'Ayodhya Nagar', Pincode: '440024', CityID: 1}]));
+  await press(tree, 'Select City');
+  await press(tree, 'City: Pune');
+  await press(tree, 'Select Area');
+  expect(areaNames(tree)).toEqual([]);
+  expect(tree.root.findAllByType(Text).some(node => node.props.children?.join?.('') === 'No area options available.')).toBe(true);
+  await press(tree, 'Select City');
+  await press(tree, 'City: Nagpur');
+  await press(tree, 'Select Area');
+  await press(tree, 'Area: Ayodhya Nagar');
+  expect(selected).toMatchObject({cityId: 1, areaId: 10, pincode: '440024'});
+  await act(async () => tree.unmount());
+});
+
+test('an open Area list shows a spinner while its options load', async () => {
+  useGetBusinessCitiesQuery.mockReturnValue(result([{CityID: 1, CityName: 'Nagpur'}]));
+  useGetAreasQuery.mockReturnValue({isFetching: true, refetch: jest.fn()});
+  let tree;
+  await act(async () => {tree = create(<Form cityAreaOnly />);});
+  await press(tree, 'Select City');
+  await press(tree, 'City: Nagpur');
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Loading Area'})).toHaveLength(0);
+  await press(tree, 'Select Area');
+  expect(button(tree, 'Select Area').props.accessibilityState.expanded).toBe(true);
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Loading Area'}).length).toBeGreaterThan(0);
+  useGetAreasQuery.mockReturnValue(result([{AreaID: 10, AreaName: 'Ayodhya Nagar', Pincode: '440024', CityID: 1}]));
+  await act(async () => tree.update(<Form cityAreaOnly />));
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Loading Area'})).toHaveLength(0);
+  await press(tree, 'Area: Ayodhya Nagar');
+  expect(selected).toMatchObject({cityId: 1, areaId: 10, pincode: '440024'});
+  await act(async () => tree.unmount());
+});

@@ -40,20 +40,26 @@ const LocationFields = ({value = {}, onChange, disabled = false, cityAreaOnly = 
       const nameKey = `${label}Name`;
       const invalidRows = Array.isArray(response?.data) && response.data.some(item => !item || !['number', 'string'].includes(typeof item[idKey]) || typeof item[nameKey] !== 'string');
       const failed = query.isError || invalidRows || (response && (response.success !== true || !Array.isArray(response.data)));
-      const rows = !failed && Array.isArray(response?.data) ? response.data : [];
+      const allRows = !failed && Array.isArray(response?.data) ? response.data : [];
+      // Master/AreaName ignores cityid and returns every city's areas, so keep
+      // only the areas that belong to the selected city.
+      const rows = key === 'area'
+        ? allRows.filter(item => item.CityID == null || String(item.CityID) === String(location.cityId))
+        : allRows;
       const isOpen = open === key && enabled && !disabled;
-      const loadingInCityDropdown = cityAreaOnly && key === 'city' && isOpen && query.isFetching;
-      const showLoader = enabled && query.isFetching && !(cityAreaOnly && key === 'area');
+      // An open list shows its own spinner while its options load.
+      const loadingInDropdown = isOpen && query.isFetching;
+      const showLoader = enabled && query.isFetching && !isOpen && !(cityAreaOnly && key === 'area');
       const selected = typeof location[`${key}Name`] === 'string' ? location[`${key}Name`] : '';
       return <View key={key} style={styles.field}>
         <Text style={styles.label}>{label}</Text>
         <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Select ${label}`} accessibilityState={{expanded: isOpen, disabled: disabled || !enabled}} disabled={disabled || !enabled} onPress={() => setOpen(isOpen ? null : key)} style={[styles.input, (disabled || !enabled) && styles.disabled]}>
           <Text style={selected ? styles.text : styles.muted}>{selected || `Select ${label.toLowerCase()}`}</Text><Text style={styles.muted}>{isOpen ? '▴' : '▾'}</Text>
         </TouchableOpacity>
-        {showLoader && !loadingInCityDropdown ? <ActivityIndicator accessibilityLabel={`Loading ${label}`} color="#ef4444" /> : null}
+        {showLoader ? <ActivityIndicator accessibilityLabel={`Loading ${label}`} color="#ef4444" /> : null}
         {enabled && failed && !query.isFetching ? <View><Text accessibilityRole="alert" style={styles.error}>Could not load {label.toLowerCase()} options.</Text><TouchableOpacity accessibilityRole="button" accessibilityLabel={`Retry ${label}`} disabled={disabled} onPress={query.refetch} style={styles.option}><Text style={styles.retry}>Try Again</Text></TouchableOpacity></View> : null}
-        {loadingInCityDropdown ? <View style={[styles.options, styles.option]}>
-          <ActivityIndicator accessibilityLabel="Loading City" color="#ef4444" />
+        {loadingInDropdown ? <View style={[styles.options, styles.option]}>
+          <ActivityIndicator accessibilityLabel={`Loading ${label}`} color="#ef4444" />
         </View> : isOpen && !query.isFetching && !failed ? <ScrollView style={styles.options} nestedScrollEnabled keyboardShouldPersistTaps="handled">
           {rows.length ? rows.map(item => <TouchableOpacity key={item[idKey]} accessibilityRole="button" accessibilityLabel={`${label}: ${item[nameKey]}`} accessibilityState={{selected: location[`${key}Id`] === item[idKey]}} onPress={() => select(key, item)} style={styles.option}><Text style={styles.text}>{item[nameKey]}</Text></TouchableOpacity>) : <Text style={styles.empty}>No {label.toLowerCase()} options available.</Text>}
         </ScrollView> : null}

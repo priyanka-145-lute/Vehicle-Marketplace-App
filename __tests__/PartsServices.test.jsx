@@ -1,15 +1,20 @@
 /* eslint-env jest */
 import React from 'react';
 import {act, create} from 'react-test-renderer';
-import {FlatList, Image, Text, TouchableOpacity} from 'react-native';
+import {FlatList, Image, StyleSheet, Text, TouchableOpacity, View} from 'react-native';
 import CategoryCard from '../src/components/CategoryCard';
 import {categoryData} from '../src/data/dummyData';
 import PartsScreen from '../src/screens/PartsScreen';
 import ServicesScreen from '../src/screens/ServicesScreen';
 import ServiceDetailsScreen from '../src/screens/ServiceDetailsScreen';
 import {serviceImages} from '../src/data/partsServiceImages';
-import {useGetBusinessServicesByTypeInfiniteQuery} from '../src/redux/api';
-jest.mock('../src/redux/api', () => ({useGetBusinessServicesByTypeInfiniteQuery: jest.fn()}));
+import {useGetBusinessServicesByTypeInfiniteQuery, useGetMyGalleryQuery, useGetSubBusinessServicesQuery} from '../src/redux/api';
+jest.mock('../src/redux/api', () => ({
+  BASE_URL: 'https://apipro.gadidekho.online/api/',
+  useGetBusinessServicesByTypeInfiniteQuery: jest.fn(),
+  useGetMyGalleryQuery: jest.fn(),
+  useGetSubBusinessServicesQuery: jest.fn(),
+}));
 jest.mock('@react-native-async-storage/async-storage', () => ({getItem: jest.fn(), setItem: jest.fn()}));
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 24, bottom: 20})}));
 jest.mock('react-native-vector-icons/Ionicons', () => 'Icon');
@@ -18,10 +23,12 @@ const mockNavigate = jest.fn();
 jest.mock('@react-navigation/native', () => ({useNavigation: () => ({navigate: mockNavigate})}));
 
 const business = {BusinessProfileID: 3, BusinessName: 'Car Wash', OwnerName: 'Ashish', ServicesNAME: 'WASHING CENTER', Email: 'demo@example.com', Mobile: '1236547890', BusinessAddress: 'Bajrang Nagar', City: 'Nagpur', District: 'Nagpur', Pincode: '440027', IsActive: true, ApprovalStatus: 'Approved'};
-const response = {pages: [{status: true, data: [business, {...business, BusinessProfileID: 4, BusinessName: 'Repair Center', ServicesNAME: 'REPAIR'}, {...business, BusinessProfileID: 5, IsActive: false}, {...business, BusinessProfileID: 6, ApprovalStatus: 'Pending'}]}]};
+const response = {pages: [{status: true, data: [business, {...business, BusinessProfileID: 4, BusinessName: 'Repair Center', ServicesNAME: 'REPAIR'}, {...business, BusinessProfileID: 5, IsActive: false}, {...business, BusinessProfileID: 6, ApprovalStatus: 'Pending'}, {...business, BusinessProfileID: 7, BusinessName: 'Confirmed Garage', ApprovalStatus: 'Confirm'}]}]};
 
 beforeEach(() => {
   useGetBusinessServicesByTypeInfiniteQuery.mockReturnValue({currentData: response, hasNextPage: false});
+  useGetMyGalleryQuery.mockReturnValue({currentData: {status: true, data: []}});
+  useGetSubBusinessServicesQuery.mockReturnValue({currentData: {success: true, data: []}});
 });
 
 test.each([['2wheeler', 3000], ['4wheeler', 3001], ['other', 3002]])('vehicle category %s forwards the exact backend ID', async (type, VEHICLETYPEID) => {
@@ -46,7 +53,8 @@ test.each(categoryData.filter(item => item.type === 'services').map((category, i
   expect(useGetBusinessServicesByTypeInfiniteQuery).toHaveBeenLastCalledWith(category.VEHICLETYPEID, {skip: false});
   expect(tree.root.findAllByType(Text).some(node => node.props.children === category.title)).toBe(true);
   const list = tree.root.findAllByType(FlatList).find(node => node.props.numColumns === 2);
-  expect(list.props.data).toHaveLength(2);
+  expect(list.props.data).toHaveLength(3);
+  expect(list.props.data.map(row => row.name)).toEqual(['Car Wash', 'Repair Center', 'Confirmed Garage']);
   const item = list.props.data[0];
   expect(item).toMatchObject({id: '3', businessProfileId: 3, name: 'Car Wash', ownerName: 'Ashish', phone: '1236547890', address: 'Bajrang Nagar, Nagpur, 440027', services: ['WASHING CENTER']});
   let card;
@@ -97,25 +105,104 @@ test('business services handle loading, retry, empty and load more without dummy
   await act(async () => tree.unmount());
 });
 
-test.each([serviceImages.s2, 'https://example.com/workshop.jpg'])('service details keep the selected workshop image throughout its gallery', async image => {
+test.each([serviceImages.s2, 'https://example.com/workshop.jpg'])('service details keep the selected workshop image out of its gallery', async image => {
   let tree;
   await act(async () => {tree = create(<ServiceDetailsScreen navigation={{}} route={{params: {item: {name: 'Sample Garage', image}}}} />);});
   const source = typeof image === 'string' ? {uri: image} : image;
-  expect(tree.root.findAllByType(Image).map(node => node.props.source)).toEqual([source, source]);
+  expect(tree.root.findAllByType(Image).map(node => node.props.source)).toEqual([source]);
+  expect(tree.root.findAllByType(Text).map(node => node.props.children)).toContain('No images available');
   const contactTab = tree.root.findAllByType(TouchableOpacity).find(node => node.findAllByType(Text).some(text => text.props.children === 'Contact'));
   await act(async () => contactTab.props.onPress());
   expect(tree.root.findAllByType(Image).map(node => node.props.source)).toEqual([source]);
   const imagesTab = tree.root.findAllByType(TouchableOpacity).find(node => node.findAllByType(Text).some(text => text.props.children === 'Images'));
   await act(async () => imagesTab.props.onPress());
-  expect(tree.root.findAllByType(Image).map(node => node.props.source)).toEqual([source, source]);
-  expect(tree.root.findByProps({accessibilityLabel: 'Sample Garage photo 1'})).toBeTruthy();
+  expect(tree.root.findAllByType(Image).map(node => node.props.source)).toEqual([source]);
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Sample Garage photo 1'})).toHaveLength(0);
+  expect(tree.root.findAllByType(Text).map(node => node.props.children)).toContain('No images available');
+  expect(useGetMyGalleryQuery).toHaveBeenLastCalledWith(undefined, {skip: true, refetchOnMountOrArgChange: true});
   await act(async () => tree.unmount());
 });
 
-test.each(['2wheeler-parts', '4wheeler-parts', 'services'])('%s retains the two-column list and supports search and clearing', async type => {
+test('selected business gallery photos appear in Our Work and Images without showing another business photos', async () => {
+  const firstPhoto = 'https://apipro.gadidekho.online/uploads/businessVendor/businessgallery/first.png';
+  const secondPhoto = 'https://apipro.gadidekho.online/uploads/businessVendor/businessgallery/second.png';
+  const servicePhoto = 'https://apipro.gadidekho.online/uploads/businessVendor/Businesservices/service.png';
+  const banner = 'https://example.com/banner.jpg';
+  useGetMyGalleryQuery.mockReturnValue({currentData: {status: true, data: [
+    {galleryID: 1, businessProfileID: 42, imagePath: firstPhoto},
+    {galleryID: 2, businessProfileID: '42', imagePath: '/uploads/businessVendor/businessgallery/second.png'},
+    {galleryID: 3, businessProfileID: 42, imagePath: firstPhoto},
+    {galleryID: 4, businessProfileID: 3, imagePath: 'https://example.com/other-business.jpg'},
+    {galleryID: 5, businessProfileID: 42, imagePath: null},
+  ]}});
+  useGetSubBusinessServicesQuery.mockReturnValue({currentData: {success: true, data: [
+    {BusinessProfileID: 42, ServicesName: 'Washing', ServiceImage: '/uploads/businessVendor/Businesservices/service.png', Short_description: 'Vehicle wash'},
+  ]}});
+  let tree;
+  await act(async () => {tree = create(<ServiceDetailsScreen navigation={{}} route={{params: {item: {businessProfileId: 42, name: 'Car Wash', image: banner}}}} />);});
+  expect(useGetMyGalleryQuery).toHaveBeenLastCalledWith('42', {skip: false, refetchOnMountOrArgChange: true});
+  const imageUrls = () => tree.root.findAllByType(Image).map(node => node.props.source.uri);
+  expect(imageUrls()).toEqual([banner, servicePhoto, firstPhoto, secondPhoto]);
+  const imagesTab = tree.root.findAllByType(TouchableOpacity).find(node => node.findAllByType(Text).some(text => text.props.children === 'Images'));
+  await act(async () => imagesTab.props.onPress());
+  expect(imageUrls()).toEqual([banner, firstPhoto, secondPhoto]);
+  expect(tree.root.findByProps({accessibilityLabel: 'Car Wash photo 1'}).props.source.uri).toBe(firstPhoto);
+  const grid = tree.root.findAllByType(View).find(node => {
+    const style = StyleSheet.flatten(node.props.style);
+    return style?.flexDirection === 'row' && style?.flexWrap === 'wrap' && style?.justifyContent === 'space-between';
+  });
+  const gridImages = grid.findAllByType(Image);
+  expect(gridImages).toHaveLength(2);
+  expect(gridImages.map(node => node.props.source.uri)).toEqual([firstPhoto, secondPhoto]);
+  expect(gridImages.every(node => StyleSheet.flatten(node.props.style).width === '48%')).toBe(true);
+  await act(async () => tree.unmount());
+});
+
+test('gallery loading, retry and empty responses work in both details sections', async () => {
+  const refetch = jest.fn();
+  const screen = () => <ServiceDetailsScreen navigation={{}} route={{params: {item: {businessProfileId: 42, name: 'Car Wash'}}}} />;
+  useGetMyGalleryQuery.mockReturnValue({isFetching: true, refetch});
+  let tree;
+  await act(async () => {tree = create(screen());});
+  const texts = () => tree.root.findAllByType(Text).map(node => node.props.children);
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Loading gallery images'}).length).toBeGreaterThan(0);
+  expect(texts()).not.toContain('No images available');
+  const imagesTab = tree.root.findAllByType(TouchableOpacity).find(node => node.findAllByType(Text).some(text => text.props.children === 'Images'));
+  await act(async () => imagesTab.props.onPress());
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Loading gallery images'}).length).toBeGreaterThan(0);
+  useGetMyGalleryQuery.mockReturnValue({isError: true, refetch});
+  await act(async () => tree.update(screen()));
+  expect(texts()).toContain('Could not load gallery images.');
+  expect(texts()).not.toContain('No images available');
+  await act(async () => tree.root.findAllByType(TouchableOpacity).find(node => node.props.accessibilityLabel === 'Retry gallery images').props.onPress());
+  expect(refetch).toHaveBeenCalledTimes(1);
+  useGetMyGalleryQuery.mockReturnValue({currentData: {status: true, data: []}});
+  useGetSubBusinessServicesQuery.mockReturnValue({isError: true});
+  await act(async () => tree.update(screen()));
+  expect(texts()).toContain('No images available');
+  expect(texts()).not.toContain('Could not load services.');
+  const overviewTab = tree.root.findAllByType(TouchableOpacity).find(node => node.findAllByType(Text).some(text => text.props.children === 'Overview'));
+  await act(async () => overviewTab.props.onPress());
+  expect(texts()).toContain('No images available');
+  expect(texts()).toContain('Could not load services.');
+  expect(tree.root.findAllByType(Image)).toHaveLength(0);
+  await act(async () => tree.unmount());
+});
+
+test.each(['2wheeler-parts', '4wheeler-parts'])('%s shows no hardcoded parts, only the empty state', async type => {
+  let tree;
+  await act(async () => {tree = create(<PartsScreen navigation={{}} route={{params: {partType: type}}} />);});
+  const list = tree.root.findAllByType(FlatList).find(node => node.props.numColumns === 2);
+  expect(list.props.data).toHaveLength(0);
+  expect(tree.root.findAllByType(FlatList).some(node => node.props.horizontal)).toBe(false);
+  expect(tree.root.findAllByType(Text).some(node => node.props.children === 'No parts found')).toBe(true);
+  await act(async () => tree.unmount());
+});
+
+test.each(['services'])('%s retains the two-column list and supports search and clearing', async type => {
   jest.useFakeTimers();
   let tree;
-  await act(async () => {tree = create(type === 'services' ? <ServicesScreen navigation={{}} route={{params: {VEHICLETYPEID: 2000}}} /> : <PartsScreen navigation={{}} route={{params: {partType: type}}} />);});
+  await act(async () => {tree = create(<ServicesScreen navigation={{}} route={{params: {VEHICLETYPEID: 2000}}} />);});
   const list = () => tree.root.findAllByType(FlatList).find(node => node.props.numColumns === 2);
   const count = list().props.data.length;
   expect(count).toBeGreaterThan(0);

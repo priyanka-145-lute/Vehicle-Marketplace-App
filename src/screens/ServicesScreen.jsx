@@ -6,6 +6,7 @@ import Icon from 'react-native-vector-icons/Ionicons';
 import SearchBar from '../components/SearchBar';
 import {getVehicleType, VEHICLE_TYPE_IDS, vehicleImageUrl} from '../data/latestVehicles';
 import {useGetBusinessServicesByTypeInfiniteQuery} from '../redux/api';
+import {isBusinessApproved} from '../redux/businessProfileResult';
 
 const {width} = Dimensions.get('window');
 
@@ -39,7 +40,7 @@ const ServicesScreen = ({navigation, route}) => {
     const rows = currentData?.pages?.flatMap(page => page.data) || [];
     const unique = new Map();
     rows.forEach(item => {
-      if (item?.BusinessProfileID != null && textValue(item.BusinessName) && item.IsActive === true && textValue(item.ApprovalStatus).toLowerCase() === 'approved') {
+      if (item?.BusinessProfileID != null && textValue(item.BusinessName) && item.IsActive === true && isBusinessApproved(item.ApprovalStatus)) {
         unique.set(String(item.BusinessProfileID), mapBusiness(item));
       }
     });

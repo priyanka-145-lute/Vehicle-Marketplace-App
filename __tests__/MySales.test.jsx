@@ -5,13 +5,17 @@ import {Alert, FlatList, Platform, Switch, Text, TextInput, TouchableOpacity} fr
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import MySalesScreen from '../src/screens/MySalesScreen';
 import {keepLocalCopy, pick} from '@react-native-documents/picker';
-import {useGetAllVendorsQuery} from '../src/redux/api';
+import {useGetAllVendorsQuery, useGetFuelTypesQuery, useGetTransmissionTypesQuery, useGetVehicleFeaturesQuery, useGetSelfVehicleListingsInfiniteQuery} from '../src/redux/api';
 
 jest.mock('@react-native-async-storage/async-storage', () => ({getItem: jest.fn(), setItem: jest.fn()}));
 jest.mock('@react-native-documents/picker', () => ({pick: jest.fn(), keepLocalCopy: jest.fn()}));
 
 jest.mock('../src/redux/api', () => ({
   useGetAllVendorsQuery: jest.fn(),
+  useGetFuelTypesQuery: jest.fn(),
+  useGetTransmissionTypesQuery: jest.fn(),
+  useGetVehicleFeaturesQuery: jest.fn(),
+  useGetSelfVehicleListingsInfiniteQuery: jest.fn(),
   useGetBusinessCitiesQuery: jest.fn(() => ({})),
   useGetVehicleCategoriesQuery: jest.fn(() => ({currentData: {success: true, data: [{VehicleCategoryId: 2008, VEHICLETYPEID: 2000, VEHICLETYPENAME: 'Car', CATEGORYCODE: 'VC2005', CATEGORYNAME: 'SUV', ParentCategoryID: 0, CategoryLevel: 1}]}})),
   useGetVehicleTypesQuery: jest.fn(() => ({currentData: {success: true, data: [{VEHICLETYPEID: 2000, VEHICLETYPECODE: 'VT2001', VEHICLETYPENAME: 'Car'}, {VEHICLETYPEID: 2003, VEHICLETYPECODE: 'VT2003', VEHICLETYPENAME: 'Bike'}, {VEHICLETYPEID: 2006, VEHICLETYPENAME: 'Scooter'}]}})),
@@ -35,12 +39,117 @@ const fill = async (tree, label, value) => {
 };
 beforeEach(() => {
   jest.clearAllMocks();
+  useGetSelfVehicleListingsInfiniteQuery.mockReturnValue({currentData: {pages: [{vehicles: []}], pageParams: [1]}});
   useGetAllVendorsQuery.mockReturnValue({currentData: {success: true, data: [
     {VCODE: 1013, VFULL_NAME: 'Test Vendor A (9000000001)', VMOBILE: '9000000001', VMAIL: 'vendor-a@example.com'},
     {VCODE: 1012, VFULL_NAME: 'Test Vendor B (9000000002)', VMOBILE: '9000000002', VMAIL: 'vendor-b@example.com'},
   ]}});
+  useGetVehicleFeaturesQuery.mockReturnValue({currentData: {success: true, data: [
+    {FEATUREID: 2000, FEATURENAME: 'Power Window', VehicleTypeId: 2001},
+    {FEATUREID: 2003, FEATURENAME: 'Airbags', VehicleTypeId: 2001},
+    {FEATUREID: 2008, FEATURENAME: 'Electric Start', VehicleTypeId: 2000},
+    {FEATUREID: 2009, FEATURENAME: 'Air Brakes', VehicleTypeId: 2002},
+  ]}});
+  useGetFuelTypesQuery.mockReturnValue({currentData: {success: true, data: [
+    {FUELTYPEID: 2000, FUELNAME: 'Petrol', DESCRIPTION: 'Petrol'},
+    {FUELTYPEID: 2001, FUELNAME: 'Diseal', DESCRIPTION: 'Diseal'},
+    {FUELTYPEID: 2002, FUELNAME: 'Electric', DESCRIPTION: 'Electric'},
+    {FUELTYPEID: 2003, FUELNAME: 'CNG', DESCRIPTION: 'CNG'},
+    {FUELTYPEID: 2004, FUELNAME: 'Hybrid (Petrol+CNG)', DESCRIPTION: 'Hybrid (Petrol+CNG)'},
+  ]}});
+  useGetTransmissionTypesQuery.mockReturnValue({currentData: {success: true, data: [
+    {TRANSMISSIONTYPEID: 1000, TRANSMISSIONNAME: 'Manual', DESCRIPTION: 'Manual Transmission '},
+    {TRANSMISSIONTYPEID: 1001, TRANSMISSIONNAME: 'Automatic', DESCRIPTION: 'Automatic Transmission '},
+  ]}});
   AsyncStorage.getItem.mockResolvedValue(null);
   AsyncStorage.setItem.mockResolvedValue(undefined);
+});
+
+test('My Sales keeps local listings when the online API has no data, then displays backend rows when available', async () => {
+  const local = {id: 'local-test', title: 'Local car', category: '4 Wheeler', price: 650000, fuel: 'Petrol', location: 'Nagpur', status: 'Active'};
+  const online = {id: 'listing-32', title: 'Backend car', category: '4 Wheeler', price: 120000, fuel: 'Diesel', location: 'Pune', status: 'Sold', online: true};
+  AsyncStorage.getItem.mockResolvedValue(JSON.stringify([local]));
+  let tree;
+  await act(async () => {tree = create(<MySalesScreen />);});
+  const rows = () => tree.root.findByType(FlatList).props.data;
+  expect(rows()).toEqual([local]);
+  const retry = jest.fn();
+  useGetSelfVehicleListingsInfiniteQuery.mockReturnValue({isError: true, refetch: retry});
+  await act(async () => tree.update(<MySalesScreen />));
+  expect(rows()).toEqual([local]);
+  await press(tree, 'Retry online listings');
+  expect(retry).toHaveBeenCalledTimes(1);
+  const loadMore = jest.fn();
+  useGetSelfVehicleListingsInfiniteQuery.mockReturnValue({currentData: {pages: [{vehicles: [online]}, {vehicles: [online]}], pageParams: [1, 2]}, hasNextPage: true, fetchNextPage: loadMore});
+  await act(async () => tree.update(<MySalesScreen />));
+  expect(rows()).toEqual([online, local]);
+  await press(tree, 'Load more');
+  expect(loadMore).toHaveBeenCalledTimes(1);
+  await press(tree, 'Sold (1)');
+  expect(rows()).toEqual([online]);
+  await press(tree, 'Active (1)');
+  expect(rows()).toEqual([local]);
+  expect(AsyncStorage.setItem).not.toHaveBeenCalled();
+  await act(async () => tree.unmount());
+});
+
+test('vehicle features are selected by type, saved, restored and cleared when the type changes', async () => {
+  AsyncStorage.getItem.mockResolvedValue(JSON.stringify([{id: 'feature-test', title: 'Vehicle', category: '4 Wheeler', price: 650000, fuel: 'Petrol', location: 'Nagpur', status: 'Active'}]));
+  let tree;
+  await act(async () => {tree = create(<MySalesScreen />);});
+  expect(useGetVehicleFeaturesQuery).toHaveBeenLastCalledWith(2001, expect.objectContaining({skip: true}));
+  await press(tree, 'Edit');
+  expect(useGetVehicleFeaturesQuery).toHaveBeenLastCalledWith(2001, expect.objectContaining({skip: false}));
+  await press(tree, 'Select Vehicle Features');
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Feature: Electric Start'})).toHaveLength(0);
+  await press(tree, 'Feature: Power Window');
+  await press(tree, 'Feature: Airbags');
+  await press(tree, 'Done');
+  await press(tree, 'Save Changes');
+  expect(JSON.parse(AsyncStorage.setItem.mock.calls.at(-1)[1])[0].selectedFeatures).toEqual([{FEATUREID: 2000, FEATURENAME: 'Power Window'}, {FEATUREID: 2003, FEATURENAME: 'Airbags'}]);
+  await press(tree, 'Edit');
+  await press(tree, 'Select Vehicle Features');
+  const checked = name => tree.root.findAllByType(TouchableOpacity).find(node => node.props.accessibilityLabel === `Feature: ${name}`).props.accessibilityState.checked;
+  expect(checked('Power Window')).toBe(true);
+  expect(checked('Airbags')).toBe(true);
+  await press(tree, 'Feature: Power Window');
+  expect(checked('Power Window')).toBe(false);
+  await press(tree, 'Done');
+  await press(tree, 'Select Vehicle Type');
+  await press(tree, 'Vehicle Type: 2 Wheeler');
+  expect(useGetVehicleFeaturesQuery).toHaveBeenLastCalledWith(2000, expect.objectContaining({skip: false}));
+  await press(tree, 'Select Vehicle Features');
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Feature: Airbags'})).toHaveLength(0);
+  expect(checked('Electric Start')).toBe(false);
+  await press(tree, 'Feature: Electric Start');
+  await press(tree, 'Done');
+  await press(tree, 'Select Vehicle Type');
+  await press(tree, 'Vehicle Type: Commercial');
+  expect(useGetVehicleFeaturesQuery).toHaveBeenLastCalledWith(2002, expect.objectContaining({skip: false}));
+  await press(tree, 'Select Vehicle Features');
+  expect(checked('Air Brakes')).toBe(false);
+  await press(tree, 'Done');
+  await press(tree, 'Save Changes');
+  expect(JSON.parse(AsyncStorage.setItem.mock.calls.at(-1)[1])[0].selectedFeatures).toEqual([]);
+  await act(async () => tree.unmount());
+}, 15000);
+
+test('vehicle features handle loading, failure, retry, and empty backend data', async () => {
+  let tree;
+  const retry = jest.fn();
+  useGetVehicleFeaturesQuery.mockReturnValue({isFetching: true});
+  await act(async () => {tree = create(<MySalesScreen />);});
+  await press(tree, '+ Sell Vehicle');
+  await press(tree, 'Select Vehicle Features');
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Loading features'}).length).toBeGreaterThan(0);
+  useGetVehicleFeaturesQuery.mockReturnValue({isError: true, refetch: retry});
+  await act(async () => {tree.update(<MySalesScreen />);});
+  await press(tree, 'Retry features');
+  expect(retry).toHaveBeenCalledTimes(1);
+  useGetVehicleFeaturesQuery.mockReturnValue({currentData: {success: true, data: []}});
+  await act(async () => {tree.update(<MySalesScreen />);});
+  expect(tree.root.findAllByType(Text).some(node => node.props.children === 'No vehicle features available.')).toBe(true);
+  await act(async () => tree.unmount());
 });
 
 test('API vendor selection saves backend details, restores the selected ID and clears all vendor fields', async () => {
@@ -118,12 +227,88 @@ test('vendor dropdown loads on form entry and handles loading, failure, retry an
   await act(async () => tree.unmount());
 });
 
+test('fuel dropdown loads backend names and IDs and handles loading, retry, and empty data', async () => {
+  const refetch = jest.fn();
+  useGetFuelTypesQuery.mockReturnValue({isFetching: true, refetch});
+  AsyncStorage.getItem.mockResolvedValue(JSON.stringify([{id: 'fuel-test', title: 'Vehicle', category: '4 Wheeler', price: 650000, fuel: 'Petrol', location: 'Nagpur', status: 'Active'}]));
+  let tree;
+  await act(async () => {tree = create(<MySalesScreen />);});
+  expect(useGetFuelTypesQuery).toHaveBeenLastCalledWith(undefined, expect.objectContaining({skip: true}));
+  await press(tree, 'Edit');
+  expect(useGetFuelTypesQuery).toHaveBeenLastCalledWith(undefined, expect.objectContaining({skip: false}));
+  await press(tree, 'Select Fuel type *');
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Loading fuel types'}).length).toBeGreaterThan(0);
+  useGetFuelTypesQuery.mockReturnValue({isError: true, refetch});
+  await act(async () => tree.update(<MySalesScreen />));
+  await press(tree, 'Retry fuel types');
+  expect(refetch).toHaveBeenCalledTimes(1);
+  useGetFuelTypesQuery.mockReturnValue({currentData: {success: true, data: []}});
+  await act(async () => tree.update(<MySalesScreen />));
+  expect(tree.root.findAllByType(Text).some(node => node.props.children === 'No fuel types available.')).toBe(true);
+  useGetFuelTypesQuery.mockReturnValue({currentData: {success: true, data: [
+    {FUELTYPEID: 2004, FUELNAME: 'Hybrid (Petrol+CNG)'},
+    {FUELTYPEID: 2081, FUELNAME: 'Hydrogen'},
+    {FUELTYPEID: 0, FUELNAME: 'Invalid fuel'},
+  ]}});
+  await act(async () => tree.update(<MySalesScreen />));
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Fuel type *: LPG'})).toHaveLength(0);
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Fuel type *: Invalid fuel'})).toHaveLength(0);
+  await press(tree, 'Fuel type *: Hydrogen');
+  await press(tree, 'Save Changes');
+  expect(JSON.parse(AsyncStorage.setItem.mock.calls.at(-1)[1])[0]).toMatchObject({fuel: 'Hydrogen', FuelTypeId: 2081});
+  await press(tree, 'Edit');
+  await press(tree, 'Select Fuel type *');
+  expect(tree.root.findAllByType(TouchableOpacity).find(node => node.props.accessibilityLabel === 'Fuel type *: Hydrogen').props.accessibilityState.selected).toBe(true);
+  await press(tree, 'Fuel type *: Clear');
+  await press(tree, 'Select Fuel type *');
+  expect(tree.root.findAllByType(TouchableOpacity).find(node => node.props.accessibilityLabel === 'Fuel type *: Clear').props.accessibilityState.selected).toBe(true);
+  await act(async () => tree.unmount());
+});
+
+test('transmission dropdown loads backend names and IDs and handles loading, retry, and empty data', async () => {
+  const refetch = jest.fn();
+  useGetTransmissionTypesQuery.mockReturnValue({isFetching: true, refetch});
+  AsyncStorage.getItem.mockResolvedValue(JSON.stringify([{id: 'transmission-test', title: 'Vehicle', category: '4 Wheeler', price: 650000, fuel: 'Petrol', location: 'Nagpur', status: 'Active'}]));
+  let tree;
+  await act(async () => {tree = create(<MySalesScreen />);});
+  expect(useGetTransmissionTypesQuery).toHaveBeenLastCalledWith(undefined, expect.objectContaining({skip: true}));
+  await press(tree, 'Edit');
+  expect(useGetTransmissionTypesQuery).toHaveBeenLastCalledWith(undefined, expect.objectContaining({skip: false}));
+  await press(tree, 'Select Transmission');
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Loading transmission types'}).length).toBeGreaterThan(0);
+  useGetTransmissionTypesQuery.mockReturnValue({isError: true, refetch});
+  await act(async () => tree.update(<MySalesScreen />));
+  await press(tree, 'Retry transmission types');
+  expect(refetch).toHaveBeenCalledTimes(1);
+  useGetTransmissionTypesQuery.mockReturnValue({currentData: {success: true, data: []}});
+  await act(async () => tree.update(<MySalesScreen />));
+  expect(tree.root.findAllByType(Text).some(node => node.props.children === 'No transmission types available.')).toBe(true);
+  useGetTransmissionTypesQuery.mockReturnValue({currentData: {success: true, data: [
+    {TRANSMISSIONTYPEID: 1000, TRANSMISSIONNAME: 'Manual'},
+    {TRANSMISSIONTYPEID: 1081, TRANSMISSIONNAME: 'Semi-automatic'},
+    {TRANSMISSIONTYPEID: 0, TRANSMISSIONNAME: 'Invalid transmission'},
+  ]}});
+  await act(async () => tree.update(<MySalesScreen />));
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Transmission: CVT'})).toHaveLength(0);
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Transmission: Invalid transmission'})).toHaveLength(0);
+  await press(tree, 'Transmission: Semi-automatic');
+  await press(tree, 'Save Changes');
+  expect(JSON.parse(AsyncStorage.setItem.mock.calls.at(-1)[1])[0]).toMatchObject({transmission: 'Semi-automatic', TransmissionTypeId: 1081});
+  await press(tree, 'Edit');
+  await press(tree, 'Select Transmission');
+  expect(tree.root.findAllByType(TouchableOpacity).find(node => node.props.accessibilityLabel === 'Transmission: Semi-automatic').props.accessibilityState.selected).toBe(true);
+  await press(tree, 'Transmission: Clear');
+  await press(tree, 'Save Changes');
+  expect(JSON.parse(AsyncStorage.setItem.mock.calls.at(-1)[1])[0]).toMatchObject({transmission: '', TransmissionTypeId: null});
+  await act(async () => tree.unmount());
+});
+
 test('dropdown popups preserve registration number and close without changing the form', async () => {
   let tree;
   await act(async () => {tree = create(<MySalesScreen />);});
   await press(tree, '+ Sell Vehicle');
   await fill(tree, 'Registration number', 'MH31AB1234');
-  for (const label of ['Vehicle Type', 'Model', 'Registration year', 'Owner', 'Insurance']) {
+  for (const label of ['Vehicle Type', 'Model', 'Registration year', 'Owner', 'Insurance', 'Fuel type *', 'Transmission']) {
     await press(tree, `Select ${label}`);
     expect(tree.root.findAllByType(TextInput).find(node => node.props.accessibilityLabel === 'Registration number').props.value).toBe('MH31AB1234');
     await press(tree, 'Close options');
@@ -153,7 +338,11 @@ test('creates, edits, marks sold, restores and deletes a listing', async () => {
   await fill(tree, 'Kilometres driven', '35000');
   await fill(tree, 'Owner mobile number', '9876543210');
   await fill(tree, 'Address line 1', 'Main Road');
-  await fill(tree, 'Fuel type *', 'Petrol');
+  expect(tree.root.findAllByType(TextInput).some(node => ['Fuel type *', 'Transmission'].includes(node.props.accessibilityLabel))).toBe(false);
+  await press(tree, 'Select Fuel type *');
+  await press(tree, 'Fuel type *: Petrol');
+  await press(tree, 'Select Transmission');
+  await press(tree, 'Transmission: Automatic');
   await act(async () => tree.root.findByType(Switch).props.onValueChange(true));
   for (const label of ['Select Country', 'Country: India', 'Select State', 'State: Maharashtra', 'Select City', 'City: Nagpur', 'Select Area', 'Area: Ayodhya Nagar']) {await press(tree, label);}
   await press(tree, 'Select Registration year');
@@ -170,11 +359,17 @@ test('creates, edits, marks sold, restores and deletes a listing', async () => {
   await press(tree, 'Save Listing');
   expect(tree.root.findByType(FlatList).props.data[0]).toMatchObject({
     title: 'Tata Nexon', model: 'Nexon', VEHICLEMODELID: 3001, MODELCODE: 'VM3001', MODELNAME: 'Nexon', variant: 'XZ', registrationYear: '2025', ownership: 'Second owner', kilometres: '35000',
-    ownerMobile: '9876543210', addressLine1: 'Main Road', pincode: '440024', negotiable: true,
+    ownerMobile: '9876543210', addressLine1: 'Main Road', pincode: '440024', negotiable: true, fuel: 'Petrol', FuelTypeId: 2000, transmission: 'Automatic', TransmissionTypeId: 1001,
     photos: ['file:///saved-vehicle.jpg'],
   });
   await press(tree, 'Edit');
   expect(tree.root.findAllByType(Text).some(node => React.Children.toArray(node.props.children).join('').includes('Nexon'))).toBe(true);
+  await press(tree, 'Select Fuel type *');
+  expect(tree.root.findAllByType(TouchableOpacity).find(node => node.props.accessibilityLabel === 'Fuel type *: Petrol').props.accessibilityState.selected).toBe(true);
+  await press(tree, 'Close options');
+  await press(tree, 'Select Transmission');
+  expect(tree.root.findAllByType(TouchableOpacity).find(node => node.props.accessibilityLabel === 'Transmission: Automatic').props.accessibilityState.selected).toBe(true);
+  await press(tree, 'Close options');
   await press(tree, 'Remove photo 1');
   await fill(tree, 'Expected price (₹) *', '620000');
   await press(tree, 'Save Changes');

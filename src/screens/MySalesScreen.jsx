@@ -7,7 +7,7 @@ import Icon from 'react-native-vector-icons/Ionicons';
 import NetworkVehicleImage from '../components/NetworkVehicleImage';
 import LocationFields from '../components/LocationFields';
 import BrandDropdown from '../components/BrandDropdown';
-import {useGetAllVendorsQuery} from '../redux/api';
+import {useGetAllVendorsQuery, useGetFuelTypesQuery, useGetTransmissionTypesQuery, useGetVehicleFeaturesQuery, useGetSelfVehicleListingsInfiniteQuery} from '../redux/api';
 import useBrandModels from '../hooks/useBrandModels';
 import {getVehicleType, VEHICLE_TYPE_IDS} from '../data/latestVehicles';
 
@@ -15,7 +15,8 @@ const STORAGE_KEY = 'vehicle-my-sales';
 const EMPTY = {
   vendorName: '', VCODE: null, VFULL_NAME: '', VMOBILE: '', VMAIL: '', insurance: '', greenTax: '',
   category: '4 Wheeler', model: '', VEHICLEMODELID: null, MODELCODE: '', MODELNAME: '', variant: '', year: '', registrationYear: '', registrationNumber: '',
-  fuel: '', transmission: '', ownership: '', kilometres: '', engineCapacity: '', seatingCapacity: '',
+  fuel: '', FuelTypeId: null, transmission: '', TransmissionTypeId: null, ownership: '', kilometres: '', engineCapacity: '', seatingCapacity: '',
+  selectedFeatures: [],
   image: '', photos: [], title: '', price: '', negotiable: false, description: '',
   ownerName: '', ownerMobile: '', location: '', addressLine1: '', addressLine2: '', pincode: '',
 };
@@ -43,8 +44,18 @@ const MySalesScreen = () => {
   const [manualModel, setManualModel] = useState(false);
   const [error, setError] = useState('');
   const [pickingPhotos, setPickingPhotos] = useState(false);
+  const {currentData: onlineData, isFetching: onlineLoading, isError: onlineError, isFetchingNextPage: loadingMore, isFetchNextPageError: loadMoreError, hasNextPage, fetchNextPage, refetch: retryOnline} = useGetSelfVehicleListingsInfiniteQuery(undefined, {refetchOnMountOrArgChange: true});
+  const onlineListings = [...new Map((onlineData?.pages || []).flatMap(page => page.vehicles).map(item => [item.id, item])).values()];
+  const allListings = [...onlineListings, ...listings];
+  const vehicleTypeId = VEHICLE_TYPE_IDS[getVehicleType(form.category === 'Commercial' ? 'Commercial Vehicle' : form.category)];
+  const {currentData: featureData, isFetching: featuresLoading, isError: featuresFailed, refetch: retryFeatures} = useGetVehicleFeaturesQuery(vehicleTypeId, {skip: !visible || !vehicleTypeId, refetchOnMountOrArgChange: true});
+  const features = Array.isArray(featureData?.data) ? featureData.data.filter(feature => feature && Number.isInteger(Number(feature.FEATUREID)) && Number(feature.FEATUREID) > 0 && typeof feature.FEATURENAME === 'string' && feature.FEATURENAME.trim() && String(feature.VehicleTypeId) === String(vehicleTypeId)) : [];
   const {currentData: vendorData, isFetching: vendorsLoading, isError: vendorsFailed, refetch: retryVendors} = useGetAllVendorsQuery(undefined, {skip: !visible, refetchOnMountOrArgChange: true});
   const vendors = Array.isArray(vendorData?.data) ? vendorData.data.filter(vendor => vendor && ['number', 'string'].includes(typeof vendor.VCODE) && String(vendor.VCODE).trim() && typeof vendor.VFULL_NAME === 'string' && vendor.VFULL_NAME.trim()) : [];
+  const {currentData: fuelData, isFetching: fuelsLoading, isError: fuelsFailed, refetch: retryFuels} = useGetFuelTypesQuery(undefined, {skip: !visible, refetchOnMountOrArgChange: true});
+  const fuelTypes = Array.isArray(fuelData?.data) ? [...new Map(fuelData.data.filter(fuel => fuel && ['number', 'string'].includes(typeof fuel.FUELTYPEID) && /^\d+$/.test(String(fuel.FUELTYPEID)) && Number.isSafeInteger(Number(fuel.FUELTYPEID)) && Number(fuel.FUELTYPEID) > 0 && typeof fuel.FUELNAME === 'string' && fuel.FUELNAME.trim()).map(fuel => [String(fuel.FUELTYPEID), fuel])).values()] : [];
+  const {currentData: transmissionData, isFetching: transmissionsLoading, isError: transmissionsFailed, refetch: retryTransmissions} = useGetTransmissionTypesQuery(undefined, {skip: !visible, refetchOnMountOrArgChange: true});
+  const transmissionTypes = Array.isArray(transmissionData?.data) ? [...new Map(transmissionData.data.filter(transmission => transmission && ['number', 'string'].includes(typeof transmission.TRANSMISSIONTYPEID) && /^\d+$/.test(String(transmission.TRANSMISSIONTYPEID)) && Number.isSafeInteger(Number(transmission.TRANSMISSIONTYPEID)) && Number(transmission.TRANSMISSIONTYPEID) > 0 && typeof transmission.TRANSMISSIONNAME === 'string' && transmission.TRANSMISSIONNAME.trim()).map(transmission => [String(transmission.TRANSMISSIONTYPEID), transmission])).values()] : [];
 
   const load = async () => {
     setLoading(true);
@@ -78,7 +89,7 @@ const MySalesScreen = () => {
     setManualModel(false);
     setEditingId(item?.id || null);
     const next = item ? {...EMPTY, pincode: item.locationDetails?.pincode || '', ...item, category: item.category === 'Other' ? 'Commercial' : item.category, price: String(item.price)} : {...EMPTY};
-    setForm({...next, greenTax: isGreenTaxEligible(next.registrationYear) ? next.greenTax : ''});
+    setForm({...next, selectedFeatures: Array.isArray(next.selectedFeatures) ? next.selectedFeatures : [], greenTax: isGreenTaxEligible(next.registrationYear) ? next.greenTax : ''});
     setError('');
     setVisible(true);
   };
@@ -150,6 +161,28 @@ const MySalesScreen = () => {
       <TouchableOpacity accessibilityRole="button" accessibilityLabel="Retry vendors" style={styles.modelOption} onPress={retryVendors}><Text style={styles.modelOptionText}>Try Again</Text></TouchableOpacity>
     </> : vendors.length ? vendors.map(vendor => <TouchableOpacity key={String(vendor.VCODE)} accessibilityRole="button" accessibilityLabel={`Vendor: ${vendor.VFULL_NAME}`} accessibilityState={{selected: form.VCODE != null && String(form.VCODE) === String(vendor.VCODE)}} style={styles.modelOption} onPress={() => selectVendor(vendor)}><Text style={styles.modelOptionText}>{vendor.VFULL_NAME}</Text></TouchableOpacity>) : <View style={styles.modelOption}><Text style={styles.note}>No vendors available.</Text></View>}
   </>;
+  const chooseFuel = fuel => {
+    setForm(current => ({...current, fuel: fuel?.FUELNAME || '', FuelTypeId: fuel?.FUELTYPEID ?? null}));
+    setDropdown(null);
+  };
+  const renderFuelOptions = () => <>
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel="Fuel type *: Clear" accessibilityState={{selected: !form.fuel}} style={styles.modelOption} onPress={() => chooseFuel(null)}><Text style={styles.modelOptionText}>Select fuel type</Text></TouchableOpacity>
+    {fuelsLoading ? <ActivityIndicator accessibilityLabel="Loading fuel types" color="#ef4444" /> : fuelsFailed ? <>
+      <Text accessibilityRole="alert" style={styles.error}>Could not load fuel types.</Text>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Retry fuel types" style={styles.modelOption} onPress={retryFuels}><Text style={styles.modelOptionText}>Try Again</Text></TouchableOpacity>
+    </> : fuelTypes.length ? fuelTypes.map(fuel => <TouchableOpacity key={String(fuel.FUELTYPEID)} accessibilityRole="button" accessibilityLabel={`Fuel type *: ${fuel.FUELNAME}`} accessibilityState={{selected: form.FuelTypeId != null ? String(form.FuelTypeId) === String(fuel.FUELTYPEID) : form.fuel === fuel.FUELNAME}} style={styles.modelOption} onPress={() => chooseFuel(fuel)}><Text style={styles.modelOptionText}>{fuel.FUELNAME}</Text></TouchableOpacity>) : <View style={styles.modelOption}><Text style={styles.note}>No fuel types available.</Text></View>}
+  </>;
+  const chooseTransmission = transmission => {
+    setForm(current => ({...current, transmission: transmission?.TRANSMISSIONNAME || '', TransmissionTypeId: transmission?.TRANSMISSIONTYPEID ?? null}));
+    setDropdown(null);
+  };
+  const renderTransmissionOptions = () => <>
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel="Transmission: Clear" accessibilityState={{selected: !form.transmission}} style={styles.modelOption} onPress={() => chooseTransmission(null)}><Text style={styles.modelOptionText}>Select transmission</Text></TouchableOpacity>
+    {transmissionsLoading ? <ActivityIndicator accessibilityLabel="Loading transmission types" color="#ef4444" /> : transmissionsFailed ? <>
+      <Text accessibilityRole="alert" style={styles.error}>Could not load transmission types.</Text>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Retry transmission types" style={styles.modelOption} onPress={retryTransmissions}><Text style={styles.modelOptionText}>Try Again</Text></TouchableOpacity>
+    </> : transmissionTypes.length ? transmissionTypes.map(transmission => <TouchableOpacity key={String(transmission.TRANSMISSIONTYPEID)} accessibilityRole="button" accessibilityLabel={`Transmission: ${transmission.TRANSMISSIONNAME}`} accessibilityState={{selected: form.TransmissionTypeId != null ? String(form.TransmissionTypeId) === String(transmission.TRANSMISSIONTYPEID) : form.transmission === transmission.TRANSMISSIONNAME}} style={styles.modelOption} onPress={() => chooseTransmission(transmission)}><Text style={styles.modelOptionText}>{transmission.TRANSMISSIONNAME}</Text></TouchableOpacity>) : <View style={styles.modelOption}><Text style={styles.note}>No transmission types available.</Text></View>}
+  </>;
   const chooseModel = model => {
     setForm(current => ({...current, model: model?.MODELNAME || '', VEHICLEMODELID: model?.VEHICLEMODELID ?? null, MODELCODE: model?.MODELCODE || '', MODELNAME: model?.MODELNAME || ''}));
     setManualModel(false);
@@ -163,9 +196,24 @@ const MySalesScreen = () => {
     </> : models.length ? models.map(model => <TouchableOpacity key={String(model.VEHICLEMODELID)} accessibilityRole="button" accessibilityLabel={`Model: ${model.MODELNAME}`} accessibilityState={{selected: form.VEHICLEMODELID != null && String(form.VEHICLEMODELID) === String(model.VEHICLEMODELID)}} style={styles.modelOption} onPress={() => chooseModel(model)}><Text style={styles.modelOptionText}>{model.MODELNAME}</Text></TouchableOpacity>) : <View style={styles.modelOption}><Text style={styles.note}>No models available.</Text></View>}
     <TouchableOpacity accessibilityRole="button" accessibilityLabel="Enter another model" style={styles.modelOption} onPress={() => {setForm(current => ({...current, VEHICLEMODELID: null, MODELCODE: '', MODELNAME: current.model})); setManualModel(true); setDropdown(null);}}><Text style={styles.modelOptionText}>Enter another model</Text></TouchableOpacity>
   </>;
+  const toggleFeature = feature => {
+    setForm(current => ({...current, selectedFeatures: current.selectedFeatures.some(item => String(item.FEATUREID) === String(feature.FEATUREID))
+      ? current.selectedFeatures.filter(item => String(item.FEATUREID) !== String(feature.FEATUREID))
+      : [...current.selectedFeatures, {FEATUREID: feature.FEATUREID, FEATURENAME: feature.FEATURENAME}]}));
+  };
+  const renderFeatureOptions = () => <>
+    {form.selectedFeatures.length > 0 && <TouchableOpacity accessibilityRole="button" accessibilityLabel="Clear selected features" style={styles.modelOption} onPress={() => setForm(current => ({...current, selectedFeatures: []}))}><Text style={styles.modelOptionText}>Clear selection</Text></TouchableOpacity>}
+    {featuresLoading ? <ActivityIndicator accessibilityLabel="Loading features" color="#ef4444" /> : featuresFailed ? <>
+      <Text accessibilityRole="alert" style={styles.error}>Could not load vehicle features.</Text>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Retry features" style={styles.modelOption} onPress={retryFeatures}><Text style={styles.modelOptionText}>Try Again</Text></TouchableOpacity>
+    </> : features.length ? [...new Map(features.map(feature => [String(feature.FEATUREID), feature])).values()].map(feature => {
+      const checked = form.selectedFeatures.some(item => String(item.FEATUREID) === String(feature.FEATUREID));
+      return <TouchableOpacity key={String(feature.FEATUREID)} accessibilityRole="checkbox" accessibilityLabel={`Feature: ${feature.FEATURENAME}`} accessibilityState={{checked}} style={[styles.modelOption, styles.selectInput]} onPress={() => toggleFeature(feature)}><Text style={[styles.modelOptionText, styles.selectValue]}>{feature.FEATURENAME}</Text><Icon name={checked ? 'checkbox' : 'square-outline'} size={22} color={checked ? styles.accent.color : colors.textMuted} /></TouchableOpacity>;
+    }) : <View style={styles.modelOption}><Text style={styles.note}>No vehicle features available.</Text></View>}
+  </>;
   const selectField = (key, label, options, disabled = false) => <View style={styles.field}>
     <Text style={styles.label}>{label}</Text>
-    <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Select ${label}`} accessibilityState={{expanded: dropdown === key, disabled: saving || disabled}} disabled={saving || disabled} style={[styles.input, styles.selectInput, disabled && styles.disabled]} onPress={() => {setDropdown(dropdown === key ? null : key); setBrandOpen(false); }}><Text numberOfLines={1} style={[styles.label, styles.selectValue]}>{form[key] || (key === 'registrationYear' ? 'Select year' : `Select ${label.toLowerCase()}`)}</Text><Icon name="chevron-down" size={16} color={colors.textMuted} /></TouchableOpacity>
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Select ${label}`} accessibilityState={{expanded: dropdown === key, disabled: saving || disabled}} disabled={saving || disabled} style={[styles.input, styles.selectInput, disabled && styles.disabled]} onPress={() => {setDropdown(dropdown === key ? null : key); setBrandOpen(false); }}><Text numberOfLines={1} style={[styles.label, styles.selectValue]}>{(key === 'selectedFeatures' ? form.selectedFeatures.map(feature => feature.FEATURENAME).join(', ') : form[key]) || (key === 'registrationYear' ? 'Select year' : `Select ${label.toLowerCase()}`)}</Text><Icon name="chevron-down" size={16} color={colors.textMuted} /></TouchableOpacity>
     {!disabled && !['model', 'registrationYear', 'ownership'].includes(key) && renderOptions(key, label, options)}
   </View>;
   const renderOptions = (key, label, options) => dropdown === key && <Modal transparent visible animationType="fade" onRequestClose={() => setDropdown(null)}>
@@ -174,8 +222,9 @@ const MySalesScreen = () => {
       <View accessibilityViewIsModal style={styles.selectPanel}>
         <View style={styles.selectHeader}><Text style={styles.sectionTitle}>{label}</Text><TouchableOpacity accessibilityRole="button" accessibilityLabel="Close options" onPress={() => setDropdown(null)} style={styles.selectClose}><Icon name="close" size={22} color={colors.text} /></TouchableOpacity></View>
         <ScrollView nestedScrollEnabled style={styles.dropdownOptions} keyboardShouldPersistTaps="handled">
-      {key === 'vendorName' ? renderVendorOptions() : key === 'model' ? renderModelOptions() : (key === 'category' ? options : ['', ...options]).map(value => <TouchableOpacity key={value} accessibilityRole="button" accessibilityLabel={`${label}: ${value || 'Clear'}`} accessibilityState={{selected: form[key] === value}} style={styles.modelOption} onPress={() => {setForm(current => key === 'category' && current.category !== value ? {...current, category: value, model: '', VEHICLEMODELID: null, MODELCODE: '', MODELNAME: '', variant: '', BrandName: '', VehicleBrandId: null, VEHICLETYPEID: null, VEHICLETYPENAME: '', VEHICLETYPECODE: '', VehicleCategoryId: null, CATEGORYNAME: '', CATEGORYCODE: '', ParentCategoryID: null, CategoryLevel: null} : {...current, [key]: value, ...(key === 'registrationYear' && !isGreenTaxEligible(value) ? {greenTax: ''} : {})}); setDropdown(null); if (key === 'category') {setManualModel(false);}}}><Text style={styles.modelOptionText}>{value || `Select ${label.toLowerCase()}`}</Text></TouchableOpacity>)}
+      {key === 'vendorName' ? renderVendorOptions() : key === 'model' ? renderModelOptions() : key === 'selectedFeatures' ? renderFeatureOptions() : key === 'fuel' ? renderFuelOptions() : key === 'transmission' ? renderTransmissionOptions() : (key === 'category' ? options : ['', ...options]).map(value => <TouchableOpacity key={value} accessibilityRole="button" accessibilityLabel={`${label}: ${value || 'Clear'}`} accessibilityState={{selected: form[key] === value}} style={styles.modelOption} onPress={() => {setForm(current => key === 'category' && current.category !== value ? {...current, category: value, selectedFeatures: [], model: '', VEHICLEMODELID: null, MODELCODE: '', MODELNAME: '', variant: '', BrandName: '', VehicleBrandId: null, VEHICLETYPEID: null, VEHICLETYPENAME: '', VEHICLETYPECODE: '', VehicleCategoryId: null, CATEGORYNAME: '', CATEGORYCODE: '', ParentCategoryID: null, CategoryLevel: null} : {...current, [key]: value, ...(key === 'registrationYear' && !isGreenTaxEligible(value) ? {greenTax: ''} : {})}); setDropdown(null); if (key === 'category') {setManualModel(false);}}}><Text style={styles.modelOptionText}>{value || `Select ${label.toLowerCase()}`}</Text></TouchableOpacity>)}
         </ScrollView>
+        {key === 'selectedFeatures' && button('Done', () => setDropdown(null))}
       </View>
     </View>
   </Modal>;
@@ -197,18 +246,19 @@ const MySalesScreen = () => {
         <View style={styles.info}><View style={styles.statusRow}><Text style={styles.category}>{item.category}</Text><Text style={[styles.badge, item.status === 'Sold' && styles.soldBadge]}>{item.status}</Text></View><Text style={styles.vehicleTitle} numberOfLines={2}>{item.title}</Text><Text style={styles.details}>{item.registrationYear || item.year} • {item.fuel}</Text><Text style={styles.price}>₹ {item.price.toLocaleString('en-IN')}</Text></View>
       </View>
       <View style={styles.locationRow}><Icon name="location-outline" size={15} color={colors.textMuted} /><Text numberOfLines={1} style={styles.location}>{item.location}</Text></View>
-      <View style={styles.actions}>{button('Edit', () => openForm(item), styles.action)}{item.status === 'Active' && button('Mark as Sold', () => markSold(item), styles.action)}{button('Delete', () => remove(item), styles.action)}</View>
+      {item.online ? <Text style={styles.note}>Online listing</Text> : <View style={styles.actions}>{button('Edit', () => openForm(item), styles.action)}{item.status === 'Active' && button('Mark as Sold', () => markSold(item), styles.action)}{button('Delete', () => remove(item), styles.action)}</View>}
     </View>;
   };
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <View style={styles.header}><Text style={styles.heading}>My Sales</Text><Text style={styles.subtitle}>Manage your vehicle listings</Text></View>
       <View style={styles.toolbar}>
-        <View style={styles.row}>{['All', 'Active', 'Sold'].map(value => <TouchableOpacity key={value} accessibilityRole="button" accessibilityState={{selected: filter === value}} style={[styles.chip, filter === value && styles.selected]} onPress={() => setFilter(value)}><Text style={[styles.chipText, filter === value && styles.selectedText]}>{value} ({listings.filter(item => value === 'All' || item.status === value).length})</Text></TouchableOpacity>)}</View>
+        <View style={styles.row}>{['All', 'Active', 'Sold'].map(value => <TouchableOpacity key={value} accessibilityRole="button" accessibilityState={{selected: filter === value}} style={[styles.chip, filter === value && styles.selected]} onPress={() => setFilter(value)}><Text style={[styles.chipText, filter === value && styles.selectedText]}>{value} ({allListings.filter(item => value === 'All' || item.status === value).length})</Text></TouchableOpacity>)}</View>
         {button('+ Sell Vehicle', () => openForm(), styles.primary, loading || loadError || saving)}
-        <Text style={styles.note}>Saved on this device. Online publishing is not connected yet.</Text>
+        <Text style={styles.note}>New listings are saved on this device. Online listings are read-only.</Text>
+        {onlineError && !loadMoreError && <><Text accessibilityRole="alert" style={styles.error}>Could not load online listings.</Text>{button('Retry online listings', retryOnline)}</>}
       </View>
-      {loading ? <ActivityIndicator style={styles.flex} size="large" color="#ef4444" /> : loadError ? <View style={styles.empty}><Text style={styles.emptyTitle}>Could not load your listings</Text>{button('Try Again', load)}</View> : <FlatList data={listings.filter(item => filter === 'All' || item.status === filter)} keyExtractor={item => item.id} renderItem={renderListing} contentContainerStyle={styles.list} showsVerticalScrollIndicator={false} ListEmptyComponent={<View style={styles.empty}><View style={styles.emptyIcon}><Icon name="car-sport-outline" size={48} color="#ef4444" /></View><Text style={styles.emptyTitle}>{filter === 'All' ? 'No vehicles listed yet' : `No ${filter.toLowerCase()} listings`}</Text><Text style={styles.emptyText}>{filter === 'Sold' ? 'Vehicles you mark as sold will appear here.' : 'Add your vehicle details to create a listing.'}</Text>{filter !== 'Sold' && button('+ Sell Vehicle', () => openForm())}</View>} />}
+      {loading || (onlineLoading && !onlineData && !listings.length) ? <ActivityIndicator style={styles.flex} size="large" color="#ef4444" /> : loadError ? <View style={styles.empty}><Text style={styles.emptyTitle}>Could not load your listings</Text>{button('Try Again', load)}</View> : <FlatList data={allListings.filter(item => filter === 'All' || item.status === filter)} keyExtractor={item => item.id} renderItem={renderListing} refreshing={Boolean(onlineLoading && !loadingMore)} onRefresh={retryOnline} contentContainerStyle={styles.list} showsVerticalScrollIndicator={false} ListEmptyComponent={<View style={styles.empty}><View style={styles.emptyIcon}><Icon name="car-sport-outline" size={48} color="#ef4444" /></View><Text style={styles.emptyTitle}>{filter === 'All' ? 'No vehicles listed yet' : `No ${filter.toLowerCase()} listings`}</Text><Text style={styles.emptyText}>{filter === 'Sold' ? 'Vehicles you mark as sold will appear here.' : 'Add your vehicle details to create a listing.'}</Text>{filter !== 'Sold' && button('+ Sell Vehicle', () => openForm())}</View>} ListFooterComponent={loadingMore ? <ActivityIndicator accessibilityLabel="Loading more listings" color="#ef4444" /> : loadMoreError ? button('Retry loading more listings', fetchNextPage) : hasNextPage ? button('Load more', fetchNextPage, styles.primary, onlineLoading || saving) : null} />}
       <Modal visible={visible} animationType="slide" onRequestClose={() => {if (!saving && !pickingPhotos) {setVisible(false);}}}>
         <SafeAreaView style={styles.container}>
           <View style={styles.formHeader}>
@@ -241,13 +291,14 @@ const MySalesScreen = () => {
               </>)}
 
               {section('Specifications', 'speedometer-outline', <>
-                {field('fuel', 'Fuel type *', {placeholder: 'e.g. Petrol, Diesel, Electric', maxLength: 30})}
-                {field('transmission', 'Transmission', {placeholder: 'e.g. Manual or Automatic', maxLength: 30})}
+                {selectField('fuel', 'Fuel type *', [])}
+                {selectField('transmission', 'Transmission', [])}
                 {field('kilometres', 'Kilometres driven', {placeholder: 'e.g. 35000', keyboardType: 'number-pad', maxLength: 9})}
                 <View style={styles.fieldPair}>
                   {field('engineCapacity', 'Engine capacity (CC)', {placeholder: 'e.g. 1197', keyboardType: 'number-pad', maxLength: 6}, true)}
                   {field('seatingCapacity', 'Seating capacity', {placeholder: 'e.g. 5', keyboardType: 'number-pad', maxLength: 3}, true)}
                 </View>
+                {selectField('selectedFeatures', 'Vehicle Features', [], !vehicleTypeId)}
               </>)}
 
               {section('Photos', 'images-outline', <>

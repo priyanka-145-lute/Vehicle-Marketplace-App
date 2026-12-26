@@ -11,11 +11,60 @@ import {
   mapLatestVehicles,
   mapVehicleDetails,
 } from '../data/latestVehicles';
+import {getBusinessProfileSaveResult, resultFlag} from './businessProfileResult';
+import {isProfileReferenceId, readBusinessReference, rememberBusinessReference} from './businessProfileReference';
 
 export const BASE_URL = 'https://apipro.gadidekho.online/api/';
 
 const REFRESH_URL = 'AuthCustomer/refreshtoken';
 const LOGOUT_URL = 'AuthCustomer/logout';
+const isEmptySelfListing = body =>
+  body?.success === false &&
+  typeof body.message === 'string' &&
+  body.message.trim().toLowerCase() === 'self vehicle listing data not found';
+const isEmptyDashboardService = body =>
+  body?.success === false &&
+  typeof body.message === 'string' &&
+  body.message.trim().toLowerCase() === 'service data not found' &&
+  (body.data == null || (Array.isArray(body.data) && body.data.length === 0));
+const isEmptyGallery = body => {
+  if (resultFlag(body) !== false || (body.data != null && (!Array.isArray(body.data) || body.data.length !== 0))) {return false;}
+  const message = typeof body.message === 'string' ? body.message.trim() : '';
+  return (!message && Array.isArray(body.data)) ||
+    /^(?:no (?:gallery(?: images?| data)?|images?|data|records?)(?: (?:found|available))?|(?:gallery(?: images?)?(?: data)?|images?|data|records?) not found)(?: for (?:this |the |current )?(?:business(?: profile)?|user))?[.!]?$/i.test(message);
+};
+// GetMyBusiness answers "not found" (HTTP 200 or 404, no data rows) when the
+// user has not registered as a vendor yet. That is not a failure.
+const isNoBusiness = body =>
+  resultFlag(body) === false &&
+  (body.data == null || (Array.isArray(body.data) && body.data.length === 0)) &&
+  typeof body.message === 'string' &&
+  /not\s*found|no\s+(data|record|business)/i.test(body.message);
+const myBusinessRequest = () => ({
+  url: 'BusinessService/GetMyBusiness',
+  method: 'GET',
+  headers: {'Cache-Control': 'no-cache', Pragma: 'no-cache'},
+  timeout: 15000,
+  validateStatus: (response, body) =>
+    ((response.ok || response.status === 404) && isNoBusiness(body)) ||
+    (response.ok && Array.isArray(body?.data) &&
+      (resultFlag(body) === true || (resultFlag(body) === false && body.data.length === 0))),
+});
+const normalizeBusinessLookup = response => isNoBusiness(response)
+  ? {...response, success: false, data: []}
+  : {...response, success: resultFlag(response)};
+const businessProfileByIdRequest = businessProfileId => ({
+  url: 'BusinessService/GetBusinessProfilebyid',
+  method: 'POST',
+  body: {BusinessProfileID: String(businessProfileId)},
+  timeout: 15000,
+  validateStatus: (response, body) =>
+    response.ok && body?.success === true &&
+    body.data?.businessDetails != null &&
+    String(body.data.businessDetails.BusinessProfileID) === String(businessProfileId) &&
+    (Array.isArray(body.data.vehicletype) || Array.isArray(body.data.services)),
+});
+const businessLookupError = message => ({error: {status: 'CUSTOM_ERROR', error: message}});
 const isPublicRequest = args =>
   [
     'AuthCustomer/RegisterUser',
@@ -135,7 +184,7 @@ const baseQueryWithRefresh = async (args, queryApi, extraOptions) => {
 };
 
 export const api = createApi({
-  tagTypes: ['BusinessProfile', 'BusinessGallery'],
+  tagTypes: ['BusinessProfile', 'BusinessGallery', 'BusinessServices'],
   reducerPath: 'api',
   baseQuery: baseQueryWithRefresh,
   endpoints: builder => ({
@@ -156,6 +205,16 @@ export const api = createApi({
           Number.isFinite(Number(body.data.price)),
       }),
       transformResponse: response => mapVehicleDetails(response.data),
+    }),
+    saveVehicleListing: builder.mutation({
+      query: body => ({
+        url: 'VehicleListing/SaveVehicleListing',
+        method: 'POST',
+        body,
+        timeout: 120000,
+        validateStatus: (response, body) =>
+          response.ok && body?.success !== false && body?.status !== false,
+      }),
     }),
     getVehiclesByType: builder.query({
       query: ({ page = 1, typeId }) => ({
@@ -189,6 +248,37 @@ export const api = createApi({
       transformResponse: response => ({
         vehicles: mapLatestVehicles(response.data),
         hasMore: response.data.length > 0,
+      }),
+    }),
+    getSelfVehicleListings: builder.infiniteQuery({
+      infiniteQueryOptions: {
+        initialPageParam: 1,
+        getNextPageParam: (lastPage, allPages, lastPageParam) => {
+          const previousIds = new Set(allPages.slice(0, -1).flatMap(page => page.vehicles.map(item => item.id)));
+          return lastPage.vehicles.some(item => !previousIds.has(item.id)) ? lastPageParam + 1 : undefined;
+        },
+      },
+      query: ({pageParam}) => ({
+        url: 'VehicleListing/SelfVehiclelisting',
+        method: 'POST',
+        body: {PageNumber: String(pageParam)},
+        timeout: 15000,
+        validateStatus: (response, body) =>
+          ((response.ok || response.status === 404) && isEmptySelfListing(body)) ||
+          (response.ok && body?.success === true && Array.isArray(body.data) && mapLatestVehicles(body.data).length === body.data.length),
+      }),
+      transformResponse: response => ({
+        vehicles: isEmptySelfListing(response) ? [] : mapLatestVehicles(response.data).map((item, index) => {
+          const row = response.data[index];
+          const status = String(row.ListingStatus ?? row.listingStatus ?? '').trim();
+          return {
+            ...item,
+            category: {'2wheeler': '2 Wheeler', '4wheeler': '4 Wheeler', other: 'Commercial'}[item.vehicleType],
+            status: /^active$/i.test(status) ? 'Active' : /^sold$/i.test(status) ? 'Sold' : status || 'Status not provided',
+            registrationYear: row.RegistrationYear,
+            online: true,
+          };
+        }),
       }),
     }),
     logout: builder.mutation({
@@ -249,7 +339,20 @@ export const api = createApi({
           response.ok && body?.success === true && Array.isArray(body.data),
       }),
     }),
-    getServiceVehicleTypes: builder.query({
+    getDashboardServices: builder.query({
+      query: () => ({
+        url: 'BusinessService/GetdashboardService',
+        method: 'GET',
+        headers: {'Cache-Control': 'no-cache', Pragma: 'no-cache'},
+        timeout: 15000,
+        validateStatus: (response, body) =>
+          (response.ok && body?.success === true && Array.isArray(body.data)) ||
+          ((response.ok || response.status === 404) && isEmptyDashboardService(body)),
+      }),
+      transformResponse: body => isEmptyDashboardService(body) ? {...body, data: []} : body,
+      providesTags: ['BusinessServices'],
+    }),
+    getServiceMaster: builder.query({
       query: () => ({
         url: 'BusinessService/GetService',
         method: 'GET',
@@ -275,6 +378,7 @@ export const api = createApi({
         validateStatus: (response, body) =>
           response.ok && body?.status === true && Array.isArray(body.data),
       }),
+      providesTags: ['BusinessServices'],
     }),
     getBrands: builder.query({
       query: () => 'Master/Brand',
@@ -294,6 +398,34 @@ export const api = createApi({
         url: 'Master/GetModelBrandVehicalType',
         method: 'GET',
         params: { Brandid: brandId },
+        timeout: 15000,
+        validateStatus: (response, body) =>
+          response.ok && body?.success === true && Array.isArray(body.data),
+      }),
+    }),
+    getVehicleFeatures: builder.query({
+      query: typeId => ({
+        url: 'Master/VehicalFeature',
+        method: 'GET',
+        params: { Vehicaltype: typeId },
+        timeout: 15000,
+        validateStatus: (response, body) =>
+          response.ok && body?.success === true && Array.isArray(body.data),
+      }),
+    }),
+    getFuelTypes: builder.query({
+      query: () => ({
+        url: 'Master/LoadFuleData',
+        method: 'GET',
+        timeout: 15000,
+        validateStatus: (response, body) =>
+          response.ok && body?.success === true && Array.isArray(body.data),
+      }),
+    }),
+    getTransmissionTypes: builder.query({
+      query: () => ({
+        url: 'Master/LoadTransmission',
+        method: 'GET',
         timeout: 15000,
         validateStatus: (response, body) =>
           response.ok && body?.success === true && Array.isArray(body.data),
@@ -419,19 +551,22 @@ export const api = createApi({
       }),
     }),
     saveBusinessProfile: builder.mutation({
-      query: body => ({
-        url: 'BusinessService/SaveBusinessProfile',
-        method: 'POST',
-        body,
-      }),
+      async queryFn(body, {getState}, _extra, fetchWithBQ) {
+        const userId = getState().auth?.session?.userId;
+        const result = await fetchWithBQ({url: 'BusinessService/SaveBusinessProfile', method: 'POST', body});
+        if (!result.error && getBusinessProfileSaveResult(result.data).saved && String(getState().auth?.session?.userId) === String(userId)) {
+          const row = Array.isArray(result.data.data) ? result.data.data[0] : result.data.data;
+          await rememberBusinessReference(userId, row?.BusinessProfileID);
+        }
+        return result;
+      },
+      // Let GetMyBusiness determine the actual approval status after registration.
       invalidatesTags: result =>
-        result?.success === true && result.data?.[0]?.Status === 1
-          ? ['BusinessProfile']
-          : [],
+        getBusinessProfileSaveResult(result).saved ? ['BusinessProfile'] : [],
     }),
     saveBusinessDetails: builder.mutation({
       query: body => ({
-        url: 'Auth/SaveBusinessDetaiil',
+        url: 'BusinessService/SaveBusinessDetaiil',
         method: 'POST',
         body,
       }),
@@ -439,21 +574,49 @@ export const api = createApi({
         result?.success === true ? ['BusinessProfile'] : [],
     }),
     saveGallery: builder.mutation({
-      query: body => ({ url: 'Auth/SaveGallery', method: 'POST', body }),
+      query: body => ({ url: 'BusinessService/SaveGallery', method: 'POST', body }),
       invalidatesTags: result =>
         result?.status === true ? ['BusinessGallery'] : [],
     }),
-    getMyGallery: builder.query({
-      query: () => ({
-        url: 'Auth/GetMyGallery',
-        validateStatus: (response, body) =>
-          response.ok && body?.status === true && Array.isArray(body.data),
+    saveBusinessService: builder.mutation({
+      query: body => ({
+        url: 'BusinessService/SaveBusinessService',
+        method: 'POST',
+        body,
+        timeout: 60000,
+        validateStatus: (response, body) => response.ok && body?.status === true,
       }),
+      invalidatesTags: result => result?.status === true ? ['BusinessServices', 'BusinessProfile'] : [],
+    }),
+    getSubBusinessServices: builder.query({
+      query: businessProfileId => ({
+        url: 'BusinessService/GetmySubBusiness',
+        method: 'POST',
+        body: {BusinessProfileID: String(businessProfileId)},
+        timeout: 15000,
+        validateStatus: (response, body) =>
+          response.ok && body?.success === true && Array.isArray(body.data),
+      }),
+      providesTags: ['BusinessServices'],
+    }),
+    getMyGallery: builder.query({
+      query: businessProfileId => ({
+        url: 'BusinessService/GetMyGallery',
+        method: 'POST',
+        body: {BusinessProfileID: String(businessProfileId)},
+        headers: {'Cache-Control': 'no-cache', Pragma: 'no-cache'},
+        timeout: 15000,
+        validateStatus: (response, body) =>
+          (response.ok && resultFlag(body) === true && (Array.isArray(body.data) || body.data === null)) ||
+          (response.status === 204) ||
+          ((response.ok || response.status === 404) && isEmptyGallery(body)),
+      }),
+      transformResponse: body => ({...body, data: Array.isArray(body?.data) ? body.data : []}),
       providesTags: ['BusinessGallery'],
     }),
     deleteGalleryImage: builder.mutation({
       query: galleryID => ({
-        url: 'Auth/DeleteImage',
+        url: 'BusinessService/DeleteImage',
         method: 'POST',
         params: { galleryID },
         validateStatus: (response, body) =>
@@ -462,12 +625,58 @@ export const api = createApi({
       invalidatesTags: (_result, error) => (error ? [] : ['BusinessGallery']),
     }),
     getBusinessProfile: builder.query({
-      query: () => ({
-        // url: 'Auth/GetBusinessProfile',
-        url: 'BusinessService/GetBusinessProfilebyid',
-        validateStatus: (response, body) =>
-          response.ok && body?.success === true && Array.isArray(body.data),
-      }),
+      async queryFn(_arg, {getState}, _extra, fetchWithBQ) {
+        const userId = getState().auth?.session?.userId;
+        const previous = api.endpoints.getBusinessProfile.select(undefined)(getState()).data;
+        const ownedRow = row => userId != null &&
+          row?.UserID != null && String(row.UserID) === String(userId) &&
+          isProfileReferenceId(row.BusinessProfileID);
+        let knownId = previous?.success === true ? previous.data?.find(ownedRow)?.BusinessProfileID : undefined;
+        const sameUser = () => String(getState().auth?.session?.userId) === String(userId);
+        const validateOwner = async data => {
+          if (!sameUser() ||
+              (userId != null && data.data.some(row => row?.UserID != null && String(row.UserID) !== String(userId)))) {
+            return businessLookupError('Could not verify the business profile for the signed-in user.');
+          }
+          const owned = data.success === true && data.data.find(ownedRow);
+          if (owned) {await rememberBusinessReference(userId, owned.BusinessProfileID);}
+          if (!sameUser()) {return businessLookupError('The signed-in user changed during profile lookup.');}
+          return {data};
+        };
+        const result = await fetchWithBQ(myBusinessRequest());
+        if (result.error) {return result;}
+        const data = normalizeBusinessLookup(result.data);
+        if (data.data.length || !sameUser()) {return validateOwner(data);}
+
+        // The in-memory query may have been evicted or the app restarted.
+        // The stored ID is only a lookup reference; approval must be read from the API.
+        if (!knownId) {
+          try {knownId = await readBusinessReference(userId);} catch {
+            return businessLookupError('Could not check your existing business registration. Please try again.');
+          }
+        }
+        if (!knownId || !sameUser()) {return validateOwner(data);}
+
+        // A previously verified business must not be treated as a new vendor
+        // merely because GetMyBusiness briefly returns no rows after an edit.
+        const repeated = await fetchWithBQ(myBusinessRequest());
+        if (repeated.error) {return repeated;}
+        const latest = normalizeBusinessLookup(repeated.data);
+        if (latest.data.length || !sameUser()) {return validateOwner(latest);}
+
+        const details = await fetchWithBQ(businessProfileByIdRequest(knownId));
+        if (details.error) {return details;}
+        const row = details.data.data.businessDetails;
+        if (row.UserID == null || String(row.UserID) !== String(userId)) {
+          return businessLookupError('Could not verify the existing business profile. Please try again.');
+        }
+        // Use the freshly returned approval status, never a cached approval.
+        return validateOwner({success: true, message: details.data.message, data: [row]});
+      },
+      providesTags: ['BusinessProfile'],
+    }),
+    getBusinessProfileById: builder.query({
+      query: businessProfileByIdRequest,
       providesTags: ['BusinessProfile'],
     }),
     getVehicles: builder.query({
@@ -485,7 +694,10 @@ export const {
 } = api;
 export const { useSaveBusinessProfileMutation, useGetBusinessProfileQuery } =
   api;
+export const { useGetBusinessProfileByIdQuery } = api;
 export const { useSaveBusinessDetailsMutation, useSaveGalleryMutation } = api;
+export const { useSaveBusinessServiceMutation } = api;
+export const { useGetSubBusinessServicesQuery } = api;
 export const { useGetMyGalleryQuery, useDeleteGalleryImageMutation } = api;
 export const {
   useGetCountriesQuery,
@@ -496,15 +708,21 @@ export const {
 } = api;
 export const { useGetBannersQuery } = api;
 export const { useGetLatestVehiclesQuery } = api;
+export const { useGetSelfVehicleListingsInfiniteQuery } = api;
 export const { useGetVehiclesByTypeQuery } = api;
 export const { useGetVehicleDetailsQuery } = api;
+export const { useSaveVehicleListingMutation } = api;
 export const { useGetBrandsQuery } = api;
 export const { useGetBrandsByVehicleTypeQuery } = api;
 export const { useGetModelsByBrandQuery } = api;
+export const { useGetVehicleFeaturesQuery } = api;
+export const { useGetFuelTypesQuery } = api;
+export const { useGetTransmissionTypesQuery } = api;
 export const { useGetAllVendorsQuery } = api;
 export const { useGetVehicleTypesQuery } = api;
 export const { useGetHomeVehicleCategoriesQuery } = api;
-export const { useGetServiceVehicleTypesQuery } = api;
+export const { useGetDashboardServicesQuery } = api;
+export const { useGetServiceMasterQuery } = api;
 export const { useGetBusinessServicesByTypeInfiniteQuery } = api;
 export const { useGetVehicleCategoriesQuery } = api;
 export const { useGetUserAddressesQuery } = api;
