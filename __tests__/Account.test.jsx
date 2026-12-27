@@ -631,13 +631,13 @@ test('vendor registration opens blank, validates details and opens blank again',
   const updatedBusiness = {...originalBusiness, BusinessName: 'Test Garage', BusinessAddress: 'Workshop Road, Nagpur', District: 'Backend District', Pincode: '440024', MapLink: 'https://maps.app.goo.gl/TestGarage', BannerImage: 'https://apipro.gadidekho.online/uploads/businessVendor/businessbanners/new.jpg'};
   const originalResponse = {success: true, data: [originalBusiness]};
   const updatedResponse = {success: true, data: [updatedBusiness]};
-  const refetchDetails = jest.fn(async () => {
-    useGetBusinessProfileQuery.mockReturnValue({currentData: updatedResponse, refetch: refetchDetails});
-    return {data: updatedResponse};
-  });
+  const refetchDetails = jest.fn();
   useGetBusinessProfileQuery.mockReturnValue({currentData: originalResponse, refetch: refetchDetails});
-  const saveBusinessDetails = jest.fn(() => ({unwrap: async () => ({success: true, data: [{Status: 1}]})}))
-    .mockReturnValueOnce({unwrap: async () => ({success: false, message: 'Could not upload the banner.'})});
+  // A successful save invalidates the profile query, which then returns the updated record.
+  const saveBusinessDetails = jest.fn(() => ({unwrap: async () => {
+    useGetBusinessProfileQuery.mockReturnValue({currentData: updatedResponse, refetch: refetchDetails});
+    return {success: true, data: [{Status: 1}]};
+  }})).mockReturnValueOnce({unwrap: async () => ({success: false, message: 'Could not upload the banner.'})});
   useSaveBusinessDetailsMutation.mockReturnValue([saveBusinessDetails]);
   AsyncStorage.getItem.mockImplementation(async requestedKey => requestedKey === businessKey ? JSON.stringify({name: 'Old Garage', shortDescription: '', longDescription: '', image: ''}) : null);
   await press(tree, 'Business Profile');
@@ -661,8 +661,13 @@ test('vendor registration opens blank, validates details and opens blank again',
   expect(field('District').props.value).toBe('Backend District');
   expect(field('Short description').props.value).toBe('Original short');
   expect(field('Long description').props.value).toBe('Original long');
+  expect(hasText('Edit Business Profile')).toBe(true);
   await act(async () => field('Business name').props.onChangeText('Cancelled change'));
   await press(tree, 'Cancel');
+  // Cancel returns straight to Business Profile, never to a separate details page.
+  expect(hasText('Business Profile')).toBe(true);
+  expect(hasText('Edit Business Profile')).toBe(false);
+  expect(field('Business name')).toBeUndefined();
   expect(hasText('Backend Garage')).toBe(true);
   expect(hasText('Cancelled change')).toBe(false);
   await press(tree, 'Edit');
@@ -685,6 +690,9 @@ test('vendor registration opens blank, validates details and opens blank again',
   const append = jest.spyOn(FormData.prototype, 'append').mockImplementation(() => {});
   await press(tree, 'Save Business Details');
   expect(hasText('Could not upload the banner.')).toBe(true);
+  // A failed save keeps the edit form open with the entered values.
+  expect(hasText('Edit Business Profile')).toBe(true);
+  expect(field('Business name').props.value).toBe('Test Garage');
   expect(AsyncStorage.setItem.mock.calls.some(([savedKey]) => savedKey === businessKey)).toBe(false);
   expect(Object.fromEntries(append.mock.calls)).toEqual({
     BusinessName: 'Test Garage', BusinessAddress: 'Workshop Road, Nagpur',
@@ -697,12 +705,11 @@ test('vendor registration opens blank, validates details and opens blank again',
   append.mockRestore();
   expect(saveBusinessDetails).toHaveBeenCalledTimes(2);
   expect(AsyncStorage.setItem.mock.calls.some(([savedKey]) => savedKey === businessKey)).toBe(false);
-  expect(refetchDetails).toHaveBeenCalledTimes(1);
-  expect(hasText('Test Garage')).toBe(true);
-  expect(hasText('Workshop Road, Nagpur')).toBe(true);
-  expect(tree.root.findAllByProps({uri: updatedBusiness.BannerImage}).length).toBeGreaterThan(0);
-  await press(tree, 'Go back');
+  // Saving returns straight to Business Profile with the backend values.
   expect(hasText('Business Profile')).toBe(true);
+  expect(hasText('Edit Business Profile')).toBe(false);
+  expect(hasText('Business Details')).toBe(false);
+  expect(field('Business name')).toBeUndefined();
   expect(hasText('Test Garage')).toBe(true);
   expect(hasText('Workshop Road, Nagpur')).toBe(true);
   expect(tree.root.findByType(GoogleMapBox).props.mapLink).toBe(updatedBusiness.MapLink);
@@ -754,12 +761,12 @@ test('business details handle lookup failure and edit existing location without 
   const business = {BusinessProfileID: 42, UserID: 10, ApprovalStatus: 'Confirm', BusinessName: 'My Garage', BusinessAddress: 'Main Road', City: 'Nagpur', District: 'Different district', Pincode: '440027', BannerImage: 'https://apipro.gadidekho.online/uploads/businessVendor/businessbanners/saved.png', ShortDescription: null, LongDescription: 'Detailed service', MapLink: null};
   const original = {success: true, data: [business]};
   const updated = {success: true, data: [{...business, ShortDescription: 'New description'}]};
-  const refetch = jest.fn(async () => {
-    useGetBusinessProfileQuery.mockReturnValue({currentData: updated, refetch});
-    return {data: updated};
-  });
+  const refetch = jest.fn();
   useGetBusinessProfileQuery.mockReturnValue({currentData: original, refetch});
-  const saveDetails = jest.fn(() => ({unwrap: async () => ({success: true, data: [{Status: 1}]})}));
+  const saveDetails = jest.fn(() => ({unwrap: async () => {
+    useGetBusinessProfileQuery.mockReturnValue({currentData: updated, refetch});
+    return {success: true, data: [{Status: 1}]};
+  }}));
   useSaveBusinessDetailsMutation.mockReturnValue([saveDetails]);
   let tree;
   await act(async () => {tree = create(<AccountNavigator />);});
@@ -786,7 +793,8 @@ test('business details handle lookup failure and edit existing location without 
     expect(Object.fromEntries(append.mock.calls)).toEqual({BusinessName: 'My Garage', BusinessAddress: 'Main Road', City: 'Nagpur', District: 'Different district', Pincode: '440027', MapLink: '', ShortDescription: 'New description', LongDescription: 'Detailed service', BusinessProfileID: '42'});
   } finally {append.mockRestore();}
   expect(saveDetails).toHaveBeenCalledTimes(1);
-  expect(refetch).toHaveBeenCalledTimes(2);
+  expect(refetch).toHaveBeenCalledTimes(1);
+  expect(hasText('Business Profile')).toBe(true);
   expect(hasText('New description')).toBe(true);
   expect(tree.root.findAllByProps({uri: business.BannerImage}).length).toBeGreaterThan(0);
   expect(AsyncStorage.setItem).not.toHaveBeenCalled();
@@ -797,12 +805,11 @@ test('business details can be edited without filling every field', async () => {
   const business = {BusinessProfileID: 87, UserID: 10, ApprovalStatus: 'Confirm', BusinessName: '', BusinessAddress: '', City: '', District: '', Pincode: ''};
   const original = {success: true, data: [business]};
   const updated = {success: true, data: [{...business, ShortDescription: 'Updated description'}]};
-  const refetch = jest.fn(async () => {
-    useGetBusinessProfileQuery.mockReturnValue({currentData: updated, refetch});
-    return {data: updated};
-  });
-  useGetBusinessProfileQuery.mockReturnValue({currentData: original, refetch});
-  const saveDetails = jest.fn(() => ({unwrap: async () => ({success: true, data: [{Status: 1}]})}));
+  useGetBusinessProfileQuery.mockReturnValue({currentData: original, refetch: jest.fn()});
+  const saveDetails = jest.fn(() => ({unwrap: async () => {
+    useGetBusinessProfileQuery.mockReturnValue({currentData: updated, refetch: jest.fn()});
+    return {success: true, data: [{Status: 1}]};
+  }}));
   useSaveBusinessDetailsMutation.mockReturnValue([saveDetails]);
   let tree;
   await act(async () => {tree = create(<AccountNavigator />);});
@@ -817,7 +824,7 @@ test('business details can be edited without filling every field', async () => {
     expect(Object.fromEntries(append.mock.calls)).toEqual({BusinessName: '', BusinessAddress: '', MapLink: '', City: '', District: '', Pincode: '', ShortDescription: 'Updated description', LongDescription: '', BusinessProfileID: '87'});
   } finally {append.mockRestore();}
   expect(saveDetails).toHaveBeenCalledTimes(1);
-  expect(refetch).toHaveBeenCalledTimes(1);
+  expect(tree.root.findAllByType(Text).some(node => node.props.children === 'Business Profile')).toBe(true);
   expect(tree.root.findAllByType(Text).some(node => node.props.children === 'Updated description')).toBe(true);
   await act(async () => tree.unmount());
 });
@@ -827,15 +834,15 @@ test('a successful business edit followed by an empty backend profile keeps only
   const original = {success: true, data: [business]};
   const updated = {success: true, data: [{...business, ShortDescription: 'Backend updated description'}]};
   const failedRefresh = {status: 200, data: {success: true, data: {businessDetails: {}, vehicletype: [{businessProfileID: 42, vehicletypeid: 2000}]}}};
-  const refetch = jest.fn().mockImplementationOnce(async () => {
-    useGetBusinessProfileQuery.mockReturnValue({currentData: original, isError: true, error: failedRefresh, refetch});
-    return {error: failedRefresh};
-  }).mockImplementation(async () => {
+  const refetch = jest.fn(async () => {
     useGetBusinessProfileQuery.mockReturnValue({currentData: updated, refetch});
     return {data: updated};
   });
   useGetBusinessProfileQuery.mockReturnValue({currentData: original, refetch});
-  const saveDetails = jest.fn(() => ({unwrap: async () => ({success: true, data: [{Status: 1}]})}));
+  const saveDetails = jest.fn(() => ({unwrap: async () => {
+    useGetBusinessProfileQuery.mockReturnValue({currentData: original, isError: true, error: failedRefresh, refetch});
+    return {success: true, data: [{Status: 1}]};
+  }}));
   useSaveBusinessDetailsMutation.mockReturnValue([saveDetails]);
   let tree;
   await act(async () => {tree = create(<AccountNavigator />);});
@@ -847,7 +854,8 @@ test('a successful business edit followed by an empty backend profile keeps only
   await press(tree, 'Save Business Details');
   const hasText = value => tree.root.findAllByType(Text).some(node => node.props.children === value);
   expect(saveDetails).toHaveBeenCalledTimes(1);
-  expect(hasText('Business details saved. Latest details could not be refreshed. Showing last loaded details.')).toBe(true);
+  expect(hasText('Business Profile')).toBe(true);
+  expect(hasText('Showing last loaded business profile. Latest profile could not be refreshed.')).toBe(true);
   expect(hasText('Old description')).toBe(true);
   expect(hasText('Submitted description')).toBe(false);
   const editButton = tree.root.findAllByType(TouchableOpacity).find(node => node.findAllByType(Text).some(label => label.props.children === 'Edit'));

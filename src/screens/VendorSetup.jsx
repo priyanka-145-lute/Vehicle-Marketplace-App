@@ -5,7 +5,6 @@ import {useSelector} from 'react-redux';
 import Icon from 'react-native-vector-icons/Ionicons';
 import NetworkVehicleImage from '../components/NetworkVehicleImage';
 import LocationFields from '../components/LocationFields';
-import GoogleMapBox from '../components/GoogleMapBox';
 import {BASE_URL, useDeleteGalleryImageMutation, useGetBusinessProfileQuery, useGetMyGalleryQuery, useGetSubBusinessServicesQuery, useSaveBusinessDetailsMutation, useSaveBusinessServiceMutation, useSaveGalleryMutation} from '../redux/api';
 import {getBusinessBannerUrl, mapSubBusinessServices, selectOwnedBusiness} from '../data/businessServices';
 import {isBusinessApproved} from '../redux/businessProfileResult';
@@ -14,7 +13,7 @@ import {useThemeStyles} from '../theme/colors';
 const EMPTY_SERVICE = {name: '', description: '', image: ''};
 const EMPTY_BUSINESS = {name: '', address: '', city: '', district: '', pincode: '', mapLink: '', shortDescription: '', longDescription: '', image: ''};
 const SECTIONS = {
-  VendorBusinessDetails: {title: 'Business Details', icon: 'storefront-outline', empty: EMPTY_BUSINESS},
+  VendorBusinessDetails: {title: 'Edit Business Profile', icon: 'storefront-outline', empty: EMPTY_BUSINESS},
   VendorServices: {title: 'Services', icon: 'construct-outline', empty: []},
   VendorImages: {title: 'Images', icon: 'images-outline', empty: []},
 };
@@ -93,7 +92,6 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
   const [error, setError] = useState('');
   const [service, setService] = useState(null);
   const [changingLocation, setChangingLocation] = useState(false);
-  const [detailsSaved, setDetailsSaved] = useState(false);
   const openedBusinessEdit = useRef(false);
   const working = useRef(false);
   const isImages = route.name === 'VendorImages';
@@ -107,8 +105,6 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
   const chosenBusiness = selectOwnedBusiness(profile, selectedId, sessionUserId);
   const business = selectedId == null || isBusinessApproved(chosenBusiness?.ApprovalStatus) ? chosenBusiness : undefined;
   const savedBusiness = business ? mapBusinessDetails(business) : undefined;
-  const lastVerifiedBusiness = isBusinessDetails && businessProfile.isError &&
-    sessionUserId != null && business?.UserID != null && String(business.UserID) === String(sessionUserId);
   // Business Profile now opens this screen directly in edit mode. Only start
   // the edit once, after a successful lookup, so save/retry cannot reopen it.
   useEffect(() => {
@@ -279,11 +275,8 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
       if (response?.success !== true || (result?.Status != null && result.Status !== 1)) {
         throw new Error(result?.Message || (response?.success === false ? response.message : '') || 'Could not save business details.');
       }
-      // Show the refreshed backend values rather than a locally saved draft.
-      setDetailsSaved(true);
-      setData(undefined);
-      setChangingLocation(false);
-      await businessProfile.refetch();
+      // The save invalidates the profile, so Business Profile reloads the backend values.
+      if (navigation.isFocused?.() ?? true) {navigation.goBack();}
     });
   };
 
@@ -309,28 +302,9 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
             <Text accessibilityRole="alert" style={styles.error}>Could not load {section.title.toLowerCase()}.</Text>
             <Button title="Try Again" onPress={() => {setLoadFailed(false); setRetry(value => value + 1);}} />
           </> : isBusinessDetails && data === undefined ? (
-            businessProfile.isFetching || (!profile && !businessProfile.isError) ? <ActivityIndicator accessibilityLabel="Loading business details" color="#ef4444" /> : (businessProfile.isError && !lastVerifiedBusiness) || !savedBusiness ? <>
+            businessProfile.isFetching || (!businessProfile.isError && (!profile || savedBusiness)) ? <ActivityIndicator accessibilityLabel="Loading business details" color="#ef4444" /> : <>
               <Text accessibilityRole="alert" style={styles.error}>{businessProfile.isError ? 'Could not load business details.' : 'No business profile found.'}</Text>
               <Button title="Try Again" onPress={businessProfile.refetch} />
-            </> : <>
-              {lastVerifiedBusiness && <>
-                <Text accessibilityRole="alert" style={styles.error}>{detailsSaved ? 'Business details saved. Latest details could not be refreshed. Showing last loaded details.' : 'Latest details could not be refreshed. Showing last loaded details.'}</Text>
-                <Button title="Try Again" onPress={businessProfile.refetch} />
-              </>}
-              <View style={[styles.card, styles.form]}>
-                {savedBusiness.image ? image(savedBusiness.image, styles.banner) : <View accessibilityLabel="No banner image added" style={[styles.banner, styles.emptyBanner]}><Icon name="image-outline" size={36} color={colors.textMuted} /></View>}
-                {[
-                  ['Business name', 'name'], ['Address', 'address'], ['Map link', 'mapLink'],
-                  ['City', 'city'], ['District', 'district'], ['Pincode', 'pincode'],
-                  ['Short description', 'shortDescription'], ['Long description', 'longDescription'],
-                ].map(([label, key]) => <View key={key} style={styles.field}>
-                  <Text style={styles.label}>{key === 'mapLink' && savedBusiness.mapLink ? 'Location' : label}</Text>
-                  {key === 'mapLink' && savedBusiness.mapLink
-                    ? <GoogleMapBox mapLink={savedBusiness.mapLink} address={[savedBusiness.address, savedBusiness.city, savedBusiness.pincode].filter(Boolean).join(', ')} />
-                    : <Text style={styles.note}>{savedBusiness[key] || 'Not added'}</Text>}
-                </View>)}
-              </View>
-              <Button title="Edit" disabled={busy || businessProfile.isError} onPress={() => {setError(''); setDetailsSaved(false); setData(savedBusiness); setChangingLocation(!savedBusiness.city || !savedBusiness.pincode);}} />
             </>
           ) : data === undefined && !isServices ? <ActivityIndicator accessibilityLabel={`Loading ${section.title.toLowerCase()}`} color="#ef4444" />
           : isImages ? <>
@@ -397,7 +371,7 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
               {field('Long description', data.longDescription, longDescription => setData(current => ({...current, longDescription})), {multiline: true, maxLength: 1000})}
             </View>
             <Button title="Save Business Details" disabled={busy || businessProfile.isFetching || businessProfile.isError || !savedBusiness} onPress={saveBusiness} />
-            {outline('Cancel', null, () => {setData(undefined); setChangingLocation(false); setError('');})}
+            {outline('Cancel', null, () => navigation.goBack())}
           </>}
         {busy && <ActivityIndicator accessibilityLabel="Working" color="#ef4444" />}
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
@@ -426,7 +400,6 @@ const createStyles = colors => StyleSheet.create({
   tileImage: {width: '100%', height: '100%', resizeMode: 'cover'},
   removeImage: {position: 'absolute', top: 4, right: 4, width: 44, height: 44, borderRadius: 22, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center'},
   banner: {width: '100%', height: 190, borderRadius: 12, resizeMode: 'cover'},
-  emptyBanner: {backgroundColor: colors.surfaceMuted, alignItems: 'center', justifyContent: 'center'},
   bannerActions: {position: 'absolute', top: 8, right: 8, flexDirection: 'row', gap: 8},
   bannerAction: {borderRadius: 22, backgroundColor: '#fff'},
   tallPicker: {minHeight: 132},

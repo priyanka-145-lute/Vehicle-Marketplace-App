@@ -1019,3 +1019,27 @@ test('business details are saved to the BusinessService endpoint as multipart fo
   mutation.reset();
   global.fetch = originalFetch;
 });
+
+test('saving business details reloads the open business profile from the backend', async () => {
+  jest.useRealTimers();
+  let name = 'Old Garage';
+  const json = body => new global.Response(JSON.stringify(body), {status: 200, headers: {'Content-Type': 'application/json'}});
+  global.fetch = jest.fn(async request => {
+    if (request.url.endsWith('BusinessService/SaveBusinessDetaiil')) {name = 'New Garage'; return json({success: true, data: [{Status: 1}]});}
+    return json({success: true, message: 'ok', data: [{BusinessProfileID: 13, BusinessName: name, ApprovalStatus: 'Confirm'}]});
+  });
+  store.dispatch(api.util.resetApiState());
+  store.dispatch(setSession({accessToken: 'business-details-reload-token'}));
+  const query = store.dispatch(api.endpoints.getBusinessProfile.initiate());
+  try {
+    expect((await query.unwrap()).data[0].BusinessName).toBe('Old Garage');
+    await store.dispatch(api.endpoints.saveBusinessDetails.initiate(new FormData())).unwrap();
+    const current = () => api.endpoints.getBusinessProfile.select(undefined)(store.getState());
+    for (let tries = 0; tries < 50 && current().data?.data[0].BusinessName !== 'New Garage'; tries += 1) {await new Promise(resolve => setTimeout(resolve, 20));}
+    expect(current().data.data[0].BusinessName).toBe('New Garage');
+  } finally {
+    query.unsubscribe();
+    store.dispatch(api.util.resetApiState());
+    global.fetch = originalFetch;
+  }
+});
