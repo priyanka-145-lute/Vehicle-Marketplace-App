@@ -25,7 +25,9 @@ export const mapSubBusinessServices = (response, businessProfileId) => {
   if (!isBusinessProfileId(businessProfileId) || response?.success !== true || !Array.isArray(response.data)) {return [];}
   return response.data.filter(row => row && String(row.BusinessProfileID) === String(businessProfileId) && typeof row.ServicesName === 'string' && row.ServicesName.trim()).map(row => {
     const path = typeof row.ServiceImage === 'string' ? row.ServiceImage.trim() : '';
+    const id = row.BusinessServiceID ?? row.businessServiceID ?? row.BusinessServiceId ?? row.businessServiceId;
     return {
+      businessServiceId: isBusinessProfileId(id) ? String(id) : undefined,
       name: row.ServicesName,
       description: typeof row.Short_description === 'string' ? row.Short_description : '',
       image: path ? (/^https?:\/\//i.test(path) ? path : `${BASE_URL.replace(/\/api\/$/, '/')}${path.replace(/^\/+/, '')}`) : '',

@@ -588,6 +588,16 @@ export const api = createApi({
       }),
       invalidatesTags: result => result?.status === true ? ['BusinessServices', 'BusinessProfile'] : [],
     }),
+    updateBusinessService: builder.mutation({
+      query: body => ({
+        url: 'BusinessService/UpdateBusinessService',
+        method: 'POST',
+        body,
+        timeout: 60000,
+        validateStatus: (response, body) => response.ok && body?.status === true,
+      }),
+      invalidatesTags: result => result?.status === true ? ['BusinessServices', 'BusinessProfile'] : [],
+    }),
     getSubBusinessServices: builder.query({
       query: businessProfileId => ({
         url: 'BusinessService/GetmySubBusiness',
@@ -696,7 +706,7 @@ export const { useSaveBusinessProfileMutation, useGetBusinessProfileQuery } =
   api;
 export const { useGetBusinessProfileByIdQuery } = api;
 export const { useSaveBusinessDetailsMutation, useSaveGalleryMutation } = api;
-export const { useSaveBusinessServiceMutation } = api;
+export const { useSaveBusinessServiceMutation, useUpdateBusinessServiceMutation } = api;
 export const { useGetSubBusinessServicesQuery } = api;
 export const { useGetMyGalleryQuery, useDeleteGalleryImageMutation } = api;
 export const {

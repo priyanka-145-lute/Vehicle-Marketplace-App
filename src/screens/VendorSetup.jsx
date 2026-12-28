@@ -5,7 +5,7 @@ import {useSelector} from 'react-redux';
 import Icon from 'react-native-vector-icons/Ionicons';
 import NetworkVehicleImage from '../components/NetworkVehicleImage';
 import LocationFields from '../components/LocationFields';
-import {BASE_URL, useDeleteGalleryImageMutation, useGetBusinessProfileQuery, useGetMyGalleryQuery, useGetSubBusinessServicesQuery, useSaveBusinessDetailsMutation, useSaveBusinessServiceMutation, useSaveGalleryMutation} from '../redux/api';
+import {BASE_URL, useDeleteGalleryImageMutation, useGetBusinessProfileQuery, useGetMyGalleryQuery, useGetSubBusinessServicesQuery, useSaveBusinessDetailsMutation, useSaveBusinessServiceMutation, useSaveGalleryMutation, useUpdateBusinessServiceMutation} from '../redux/api';
 import {getBusinessBannerUrl, mapSubBusinessServices, selectOwnedBusiness} from '../data/businessServices';
 import {isBusinessApproved} from '../redux/businessProfileResult';
 import {useThemeStyles} from '../theme/colors';
@@ -80,6 +80,7 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
   const sessionUserId = useSelector(state => state.auth.session?.userId);
   const [saveBusinessDetails] = useSaveBusinessDetailsMutation();
   const [saveBusinessService] = useSaveBusinessServiceMutation();
+  const [updateBusinessService] = useUpdateBusinessServiceMutation();
   const [saveGallery] = useSaveGalleryMutation();
   const [deleteGalleryImage] = useDeleteGalleryImageMutation();
   const section = SECTIONS[route.name];
@@ -181,31 +182,39 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
     }
     return {...current, locationDetails, city, pincode: locationDetails.pincode || '', district};
   });
-  const imageField = (uri, label, update) => (
+  const imageField = (uri, label, update, canRemove = true) => (
     <View style={styles.field}>
       {uri ? image(uri, styles.banner) : null}
       {outline(uri ? `Change ${label}` : `Add ${label}`, 'image-outline', () => addImages(1, ([next]) => update(next)), busy, !uri && styles.tallPicker)}
-      {uri ? outline(`Remove ${label}`, 'trash-outline', () => update('')) : null}
+      {uri && canRemove ? outline(`Remove ${label}`, 'trash-outline', () => update('')) : null}
     </View>
   );
+  const editService = item => {
+    if (!item.businessServiceId) {setError('The service ID is missing from the server response.'); return;}
+    setError('');
+    setService({...item, businessProfileId: serviceProfileId, originalImage: item.image});
+  };
   const saveService = () => {
     const name = service.name.trim();
+    const editing = Boolean(service.businessServiceId);
     if (!name) {setError('Enter a service name.'); return;}
-    if (service.image && isRemoteImage(service.image)) {setError('Please select an image from your device.'); return;}
+    if (!editing && service.image && isRemoteImage(service.image)) {setError('Please select an image from your device.'); return;}
     run(async () => {
       // Read the current authenticated profile before uploading, not a cached empty response.
       const profile = await businessProfile.refetch().unwrap();
       const business = selectOwnedBusiness(profile, selectedId, sessionUserId);
       if (!business || (selectedId != null && !isBusinessApproved(business.ApprovalStatus))) {throw new Error('A business profile is required to save services.');}
+      if (editing && String(business.BusinessProfileID) !== service.businessProfileId) {throw new Error('The business profile has changed. Reopen the service to edit it.');}
       const description = service.description.trim();
       const body = new FormData();
       body.append('BusinessProfileID', String(business.BusinessProfileID));
+      if (editing) {body.append('BusinessServiceID', service.businessServiceId);}
       body.append('ServicesName', name);
       body.append('Short_description', description);
-      if (service.image) {body.append('ServiceImageFile', imageUpload(service.image));}
-      const response = await saveBusinessService(body).unwrap();
+      if (service.image && !isRemoteImage(service.image)) {body.append('ServiceImageFile', imageUpload(service.image));}
+      const response = await (editing ? updateBusinessService(body) : saveBusinessService(body)).unwrap();
       if (response?.status !== true) {throw new Error(response?.message || 'Could not save your service.');}
-      // SaveBusinessService invalidates the backend query, which reloads the saved rows.
+      // Both mutations invalidate the backend query, which reloads the saved rows.
       setService(null);
     });
   };
@@ -337,11 +346,11 @@ export default function VendorSetup({route, navigation, accountId, Page, Button}
             {serviceRows.map((item, index) => <View key={index} style={[styles.card, styles.serviceRow]}>
               {item.image ? image(item.image, styles.serviceImage) : null}
               <View style={styles.flex}><Text style={styles.label}>{item.name}</Text><Text style={styles.note}>{item.description}</Text></View>
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Edit ${item.name}`} disabled={busy} style={styles.iconButton} onPress={() => setError('Editing a published service requires a backend update API.')}><Icon name="create-outline" size={20} color={colors.text} /></TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Edit ${item.name}`} disabled={busy || Boolean(service) || Boolean(servicesLoading) || subServices.isError || businessProfile.isError || !serviceProfileId} style={styles.iconButton} onPress={() => editService(item)}><Icon name="create-outline" size={20} color={colors.text} /></TouchableOpacity>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Remove ${item.name}`} disabled={busy || Boolean(service)} style={styles.iconButton} onPress={() => setError('Removing a published service requires a backend delete API.')}><Icon name="trash-outline" size={20} color={colors.text} /></TouchableOpacity>
             </View>)}
             {service ? <View style={[styles.card, styles.form]}>
-              {imageField(service.image, 'service image', uri => setService(current => ({...current, image: uri})))}
+              {imageField(service.image, 'service image', uri => setService(current => ({...current, image: uri || current.originalImage || ''})), !service.businessServiceId || !isRemoteImage(service.image))}
               {field('Service name', service.name, name => setService(current => ({...current, name})), {maxLength: 80})}
               {field('Short description', service.description, description => setService(current => ({...current, description})), {multiline: true, maxLength: 120})}
               <Button title="Save Service" disabled={busy || businessProfile.isFetching || businessProfile.isError} onPress={saveService} />

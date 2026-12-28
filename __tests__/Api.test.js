@@ -180,6 +180,40 @@ test('SaveBusinessService rejects an unsuccessful backend status', async () => {
   request.reset();
 });
 
+test('UpdateBusinessService posts authenticated multipart fields and refreshes the existing service list', async () => {
+  const row = {BusinessProfileID: 87, BusinessServiceID: 29, ServicesName: 'Wash'};
+  const updated = {...row, ServicesName: 'Premium wash'};
+  const payload = {status: true, message: 'Business service updated successfully.'};
+  let saved = false;
+  global.fetch = jest.fn(async request => {
+    const updating = request.url.endsWith('BusinessService/UpdateBusinessService');
+    if (updating) {saved = true;}
+    return new global.Response(JSON.stringify(updating ? payload : {success: true, data: [saved ? updated : row]}), {status: 200, headers: {'Content-Type': 'application/json'}});
+  });
+  store.dispatch(setSession({accessToken: 'business-update-session-token'}));
+  const list = store.dispatch(api.endpoints.getSubBusinessServices.initiate('87'));
+  await expect(list.unwrap()).resolves.toMatchObject({data: [row]});
+  const body = new FormData();
+  body.append('BusinessProfileID', '87');
+  body.append('BusinessServiceID', '29');
+  body.append('ServicesName', 'Premium wash');
+  body.append('Short_description', 'Basic wash');
+  body.append('ServiceImageFile', {uri: 'file:///service.png', name: 'service.png', type: 'image/png'});
+  const mutation = store.dispatch(api.endpoints.updateBusinessService.initiate(body));
+  await expect(mutation.unwrap()).resolves.toEqual(payload);
+  const sent = global.fetch.mock.calls.find(([request]) => request.url.endsWith('BusinessService/UpdateBusinessService'))[0];
+  expect(sent.url).toBe(`${BASE_URL}BusinessService/UpdateBusinessService`);
+  expect(sent.method).toBe('POST');
+  expect(sent.headers.get('Authorization')).toBe('Bearer business-update-session-token');
+  expect(sent.headers.get('Content-Type')).toMatch(/^multipart\/form-data; boundary=/i);
+  const requestBody = await sent.clone().text();
+  for (const field of ['BusinessProfileID', 'BusinessServiceID', 'ServicesName', 'Short_description', 'ServiceImageFile']) {expect(requestBody).toContain(`name="${field}"`);}
+  await expect(store.dispatch(api.endpoints.getSubBusinessServices.initiate('87', {subscribe: false})).unwrap()).resolves.toMatchObject({data: [updated]});
+  expect(global.fetch.mock.calls.filter(([request]) => request.url.endsWith('BusinessService/GetmySubBusiness'))).toHaveLength(2);
+  list.unsubscribe();
+  mutation.reset();
+});
+
 test('SaveVehicleListing uses POST, authentication and a multipart body with the exact backend field names', async () => {
   const form = {VCODE: 1011, VehicleBrandId: 2005, VEHICLEMODELID: 2004, variant: 'DEMO CAR', insurance: 'Yes', greenTax: 'Yes', TransmissionTypeId: 1001, registrationYear: '2015', FuelTypeId: 2004, OwnershipTypeId: 2003, kilometres: '3000', engineCapacity: '1200', seatingCapacity: '5', price: 15000, negotiable: true, title: 'CAR', description: 'NEW CAR', locationDetails: {countryId: 1, stateId: 1, cityId: 1, areaId: 1}, pincode: '440027', ownerName: 'Test Owner', ownerMobile: '9000000001', addressLine1: 'Nagpur', selectedFeatures: [{FEATUREID: 2000}, {FEATUREID: 2001}]};
   const append = jest.spyOn(FormData.prototype, 'append');

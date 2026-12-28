@@ -6,7 +6,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {keepLocalCopy, pick} from '@react-native-documents/picker';
 import GoogleMapBox from '../src/components/GoogleMapBox';
 import AccountNavigator, {AccountLogoutContext} from '../src/screens/AccountScreens';
-import {useDeleteAddressMutation, useDeleteGalleryImageMutation, useGetBusinessProfileQuery, useGetBusinessProfileByIdQuery, useGetMyGalleryQuery, useGetSubBusinessServicesQuery, useGetProfileQuery, useGetServiceMasterQuery, useGetUserAddressByIdMutation, useGetUserAddressesQuery, useSaveBusinessDetailsMutation, useSaveBusinessProfileMutation, useSaveBusinessServiceMutation, useSaveGalleryMutation, useUpdateAddressMutation} from '../src/redux/api';
+import {useDeleteAddressMutation, useDeleteGalleryImageMutation, useGetBusinessProfileQuery, useGetBusinessProfileByIdQuery, useGetMyGalleryQuery, useGetSubBusinessServicesQuery, useGetProfileQuery, useGetServiceMasterQuery, useGetUserAddressByIdMutation, useGetUserAddressesQuery, useSaveBusinessDetailsMutation, useSaveBusinessProfileMutation, useSaveBusinessServiceMutation, useSaveGalleryMutation, useUpdateAddressMutation, useUpdateBusinessServiceMutation} from '../src/redux/api';
 
 jest.mock('@react-native-async-storage/async-storage', () => ({getItem: jest.fn(), setItem: jest.fn()}));
 jest.mock('@react-native-documents/picker', () => ({pick: jest.fn(), keepLocalCopy: jest.fn()}));
@@ -21,6 +21,7 @@ jest.mock('../src/redux/api', () => ({
   useSaveBusinessProfileMutation: jest.fn(() => [jest.fn()]),
   useSaveBusinessDetailsMutation: jest.fn(() => [jest.fn()]),
   useSaveBusinessServiceMutation: jest.fn(() => [jest.fn()]),
+  useUpdateBusinessServiceMutation: jest.fn(() => [jest.fn()]),
   useGetSubBusinessServicesQuery: jest.fn(),
   useSaveGalleryMutation: jest.fn(() => [jest.fn()]),
   useGetMyGalleryQuery: jest.fn(() => ({})),
@@ -428,12 +429,56 @@ test('Save Service uploads the exact fields with the current business ID and onl
   expect(useGetSubBusinessServicesQuery).toHaveBeenLastCalledWith('87', {skip: false, refetchOnMountOrArgChange: true});
   expect(tree.root.findAllByProps({uri: 'https://apipro.gadidekho.online/uploads/businessVendor/Businesservices/service.png'}).length).toBeGreaterThan(0);
   await press(tree, 'Edit Vehicle detailing');
-  expect(hasText('Editing a published service requires a backend update API.')).toBe(true);
+  expect(hasText('The service ID is missing from the server response.')).toBe(true);
   await press(tree, 'Remove Vehicle detailing');
   expect(hasText('Removing a published service requires a backend delete API.')).toBe(true);
   expect(submit).toHaveBeenCalledTimes(2);
   expect(AsyncStorage.setItem).not.toHaveBeenCalled();
   expect(AsyncStorage.getItem.mock.calls.some(([key]) => key === 'vehicle-vendor-setup:10:VendorServices')).toBe(false);
+  await act(async () => tree.unmount());
+});
+
+test('editing a service uses its backend ID, preserves the existing image and uploads a replacement only when selected', async () => {
+  const profile = {success: true, data: [{BusinessProfileID: 87, UserID: 10, ApprovalStatus: 'Approved'}]};
+  const row = {BusinessProfileID: 87, BusinessServiceID: 29, ServicesName: 'Wash', Short_description: 'Basic wash', ServiceImage: '/uploads/businessVendor/service.png'};
+  useGetBusinessProfileQuery.mockReturnValue({currentData: profile, refetch: jest.fn(() => ({unwrap: async () => profile}))});
+  useGetSubBusinessServicesQuery.mockReturnValue({currentData: {success: true, data: [row, {...row, BusinessServiceID: 30, ServicesName: 'Polish'}]}});
+  const add = jest.fn();
+  useSaveBusinessServiceMutation.mockReturnValue([add]);
+  const unwrap = jest.fn().mockResolvedValueOnce({status: false, message: 'Update rejected'}).mockImplementation(async () => {
+    useGetSubBusinessServicesQuery.mockReturnValue({currentData: {success: true, data: [{...row, ServicesName: 'Premium wash'}, {...row, BusinessServiceID: 30, ServicesName: 'Polish'}]}});
+    return {status: true};
+  });
+  const update = jest.fn(() => ({unwrap}));
+  useUpdateBusinessServiceMutation.mockReturnValue([update]);
+  let tree;
+  await act(async () => {tree = create(<AccountNavigator />);});
+  await openManagedBusiness(tree);
+  await press(tree, 'Add Services');
+  await press(tree, 'Edit Wash');
+  const field = label => tree.root.findAllByType(TextInput).find(node => node.props.accessibilityLabel === label);
+  expect(field('Service name').props.value).toBe('Wash');
+  expect(field('Short description').props.value).toBe('Basic wash');
+  expect(tree.root.findAllByProps({uri: 'https://apipro.gadidekho.online/uploads/businessVendor/service.png'}).length).toBeGreaterThan(0);
+  await act(async () => field('Service name').props.onChangeText('Premium wash'));
+  const append = jest.spyOn(FormData.prototype, 'append').mockImplementation(() => {});
+  try {
+    await press(tree, 'Save Service');
+    const fields = [['BusinessProfileID', '87'], ['BusinessServiceID', '29'], ['ServicesName', 'Premium wash'], ['Short_description', 'Basic wash']];
+    expect(append.mock.calls).toEqual(fields);
+    expect(field('Service name').props.value).toBe('Premium wash');
+    expect(tree.root.findAllByType(Text).some(node => node.props.children === 'Update rejected')).toBe(true);
+    append.mockClear();
+    pick.mockResolvedValue([{uri: 'content://replacement', name: 'replacement.png', type: 'image/png', hasRequestedType: true, size: 1000}]);
+    keepLocalCopy.mockResolvedValue([{status: 'success', localUri: 'file:///replacement.png'}]);
+    await press(tree, 'Change service image');
+    await press(tree, 'Save Service');
+    expect(append.mock.calls).toEqual([...fields, ['ServiceImageFile', {uri: 'file:///replacement.png', name: 'replacement.png', type: 'image/png'}]]);
+  } finally {append.mockRestore();}
+  expect(update).toHaveBeenCalledTimes(2);
+  expect(add).not.toHaveBeenCalled();
+  expect(field('Service name')).toBeUndefined();
+  expect(tree.root.findAllByType(Text).some(node => node.props.children === 'Premium wash')).toBe(true);
   await act(async () => tree.unmount());
 });
 
