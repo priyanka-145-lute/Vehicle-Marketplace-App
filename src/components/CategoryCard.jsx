@@ -12,7 +12,7 @@ import Icon from 'react-native-vector-icons/Ionicons';
 
 import { useNavigation } from '@react-navigation/native';
 
-const CategoryCard = ({ item }) => {
+const CategoryCard = ({ item, compact }) => {
   const {colors, styles} = useThemeStyles(createStyles);
 
 
@@ -34,32 +34,32 @@ const CategoryCard = ({ item }) => {
        }
        navigation.navigate('VehicleScreen', {vehicleType: item.type, ...(item.VEHICLETYPEID != null ? {VEHICLETYPEID: item.VEHICLETYPEID} : {})});
      }}
-      style={styles.container}
+      style={[styles.container, compact && styles.compactContainer]}
     >
 
-      <View style={styles.imageFrame}>
+      <View style={[styles.imageFrame, compact && styles.compactImageFrame]}>
         <Image source={typeof item.image === 'string' ? {uri: item.image} : item.image} style={styles.image} />
       </View>
 
-      <View style={styles.content}>
+      <View style={[styles.content, compact && styles.compactContent]}>
 
-        <Text style={styles.title}>
+        <Text style={[styles.title, compact && styles.compactTitle]}>
           {item.title}
         </Text>
 
-        <Text style={styles.subtitle}>
+        {!compact && <Text style={styles.subtitle}>
           {item.subtitle}
-        </Text>
+        </Text>}
 
       </View>
 
-      <View style={styles.arrowButton}>
+      {!compact && <View style={styles.arrowButton}>
         <Icon
           name="chevron-forward"
           size={20}
           color={colors.text}
         />
-      </View>
+      </View>}
 
     </TouchableOpacity>
   );
@@ -88,5 +88,9 @@ const createStyles = colors => StyleSheet.create({
   content: {flex: 1, marginLeft: 12, marginRight: 8, paddingVertical: 2},
   title: {fontSize: 16, lineHeight: 22, fontWeight: '700', color: colors.text},
   subtitle: {fontSize: 12, color: colors.textMuted, marginTop: 5, lineHeight: 18},
+  compactContainer: {flex: 1, marginBottom: 0,  maxWidth: '33%', padding: 6, borderRadius: 14, flexDirection: 'column', alignItems: 'stretch'},
+  compactImageFrame: {width: '100%', height: undefined, aspectRatio: 1},
+  compactContent: {flex: 0, marginLeft: 0, marginRight: 0, marginTop: 6},
+  compactTitle: {fontSize: 12, lineHeight: 16, textAlign: 'center'},
   arrowButton: {width: 30, height: 30, borderRadius: 10, backgroundColor: colors.accentSurface, justifyContent: 'center', alignItems: 'center'},
 });

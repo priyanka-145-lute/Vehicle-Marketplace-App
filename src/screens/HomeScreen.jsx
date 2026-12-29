@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import Icon from 'react-native-vector-icons/Ionicons';
 
 import Header from '../components/Header';
 import SearchBar from '../components/SearchBar';
@@ -102,6 +103,9 @@ const HomeScreen = ({navigation}) => {
     if (!query) {return categories;}
     return categories.filter(item => `${item.title} ${item.subtitle}`.toLowerCase().includes(query));
   }, [search, vehicleCategories, serviceCategories]);
+  const visibleServices = filteredCategories.filter(item => item.type === 'services');
+  const visibleVehicles = filteredCategories.filter(item => item.type !== 'services');
+  const searching = Boolean(search.trim());
   const saveSearch = async () => {
     const query = search.trim();
     if (!query) {return;}
@@ -133,18 +137,20 @@ const HomeScreen = ({navigation}) => {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContainer}>
 
-        {/* Main White Container */}
-        <View style={[styles.mainContainer, isDark && styles.mainContainerDark]}>
+        {/* Banner */}
+        <View style={styles.bannerWrapper}>
+          <BannerSlider />
+        </View>
 
-          {/* Banner */}
-          <View style={styles.bannerWrapper}>
-            <BannerSlider />
+        {/* Buy / Sale */}
+        {(!searching || visibleVehicles.length > 0) && <View style={[styles.section, isDark && styles.sectionDark]}>
+          <View style={styles.sectionHeading}>
+            <View style={styles.sectionIcon}><Icon name="car-sport" size={20} color="#ffffff" /></View>
+            <View style={styles.sectionHeadingText}>
+              <Text accessibilityRole="header" style={styles.sectionTitle}>Buy / Sale</Text>
+              <Text style={styles.sectionSubtitle}>Find your next vehicle</Text>
+            </View>
           </View>
-
-          {/* Title */}
-          <Text style={[styles.sectionTitle, isDark && styles.textDark]}>
-            Browse By Category
-          </Text>
 
           {isLoading ? <ActivityIndicator accessibilityLabel="Loading vehicle categories" color="#ef4444" style={styles.categoryStatus} /> : isError ? (
             <View style={styles.categoryStatus}>
@@ -154,6 +160,26 @@ const HomeScreen = ({navigation}) => {
               </TouchableOpacity>
             </View>
           ) : !vehicleCategories.length ? <Text style={styles.categoryStatusText}>No vehicle categories found.</Text> : null}
+
+          <FlatList
+            data={visibleVehicles}
+            keyExtractor={item => item.id}
+            scrollEnabled={false}
+            renderItem={({item}) => (
+              <CategoryCard item={item} />
+            )}
+          />
+        </View>}
+
+        {/* Services */}
+        {(!searching || visibleServices.length > 0) && <View style={[styles.section, styles.servicesSection, isDark && styles.servicesSectionDark]}>
+          <View style={styles.sectionHeading}>
+            <View style={[styles.sectionIcon, styles.servicesIcon]}><Icon name="construct" size={20} color="#ffffff" /></View>
+            <View style={styles.sectionHeadingText}>
+              <Text accessibilityRole="header" style={styles.sectionTitle}>Services</Text>
+              <Text style={styles.sectionSubtitle}>Repair and care for your vehicle</Text>
+            </View>
+          </View>
 
           {servicesLoading ? <ActivityIndicator accessibilityLabel="Loading service categories" color="#ef4444" style={styles.categoryStatus} /> : servicesError ? (
             <View style={styles.categoryStatus}>
@@ -165,19 +191,12 @@ const HomeScreen = ({navigation}) => {
             </View>
           ) : !serviceCategories.length ? <Text style={styles.categoryStatusText}>No service categories found.</Text> : null}
 
-          {/* Cards */}
-          <FlatList
-            data={filteredCategories}
-            keyExtractor={item => item.id}
-            scrollEnabled={false}
-            contentContainerStyle={styles.listContainer}
-            renderItem={({item}) => (
-              <CategoryCard item={item} />
-            )}
-            ListEmptyComponent={<Text style={[styles.emptyText, isDark && styles.textDark]}>No categories found for “{search}”</Text>}
-          />
+          {visibleServices.length > 0 && <View style={styles.serviceRow}>
+            {visibleServices.map(item => <CategoryCard key={item.id} item={item} compact />)}
+          </View>}
+        </View>}
 
-        </View>
+        {searching && !filteredCategories.length && <Text style={styles.emptyText}>No categories found for “{search}”</Text>}
 
       </ScrollView>
 
@@ -195,50 +214,33 @@ const createStyles = colors => StyleSheet.create({
   containerDark: {backgroundColor: colors.background},
 
   scrollContainer: {
-    paddingBottom: 120,
+    paddingBottom: 20,
     paddingHorizontal: 10,
     paddingTop: 10,
   },
 
-  /* MAIN WHITE BOX */
-  mainContainer: {
-    backgroundColor: colors.surface,
-    borderRadius: 18,
-    paddingTop: 12,
-    paddingBottom: 15,
+  bannerWrapper: {borderRadius: 18, overflow: 'hidden'},
 
-    // shadowColor: '#000',
-    // shadowOffset: {
-    //   width: 0,
-    //   height: 2,
-    // },
-
-    // shadowOpacity: 0.08,
-    // shadowRadius: 4,
-    // elevation: 4,
+  /* SECTION COMPARTMENTS */
+  section: {
+    marginTop: 14,
+    padding: 12,
+    paddingBottom: 2, // The last vehicle card already adds 10.
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: '#fecdd3',
+    backgroundColor: '#fff1f2',
   },
-
-  /* BANNER PERFECTLY INSIDE */
-  bannerWrapper: {
-    marginHorizontal: 10,
-    borderRadius: 18,
-    overflow: 'hidden',
-  },
-
-  sectionTitle: {
-    marginTop: 8,
-    marginBottom: 14,
-    marginHorizontal: 14,
-    fontSize: 18,
-    fontWeight: '700',
-    color: colors.text,
-  },
-
-  listContainer: {
-    paddingHorizontal: 10,
-  },
-  mainContainerDark: {backgroundColor: '#1f2937'},
-  textDark: {color: '#f8fafc'},
+  sectionDark: {borderColor: '#5f2a39', backgroundColor: '#2d1c26'},
+  servicesSection: {paddingBottom: 12, borderColor: '#bfdbfe', backgroundColor: '#eff6ff'},
+  servicesSectionDark: {borderColor: '#274472', backgroundColor: '#172338'},
+  sectionHeading: {flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12},
+  sectionIcon: {width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: '#ef4444'},
+  servicesIcon: {backgroundColor: '#2563eb'},
+  sectionHeadingText: {flex: 1},
+  sectionTitle: {fontSize: 18, fontWeight: '800', color: colors.text},
+  sectionSubtitle: {marginTop: 2, fontSize: 12, color: colors.textMuted},
+  serviceRow: {flexDirection: 'row', gap: 8},
   emptyText: {paddingVertical: 28, textAlign: 'center', color: colors.textMuted, fontSize: 14},
   categoryStatus: {alignItems: 'center', padding: 8},
   statusText: {color: colors.textMuted, fontSize: 14},

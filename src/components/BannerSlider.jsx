@@ -52,8 +52,6 @@ const BannerSlider = () => {
     style={styles.bannerContainer}
     onPress={() => {if (isWebUrl(item.BURL)) {openBanner(item.BURL);}}}>
     <BannerImage IMG={item.IMG} />
-    <View style={styles.darkOverlay} />
-    <View style={styles.overlayContent}><Text style={styles.title}>{item.BNAME}</Text></View>
   </TouchableOpacity>;
 
   if (isLoading) {return <View style={styles.status}><ActivityIndicator accessibilityLabel="Loading banners" color="#ef4444" /></View>;}
@@ -88,7 +86,7 @@ export default BannerSlider;
 
 const styles = StyleSheet.create({
   placeholder: {backgroundColor: '#334155', alignItems: 'center', justifyContent: 'center'},
-  status: {height: 185, borderRadius: 18, backgroundColor: '#334155', alignItems: 'center', justifyContent: 'center', gap: 12},
+  status: {height: 185, marginHorizontal: 8, borderRadius: 18, backgroundColor: '#334155', alignItems: 'center', justifyContent: 'center', gap: 12},
   statusText: {fontSize: 14, color: '#fff'},
   retry: {minHeight: 44, paddingHorizontal: 20, justifyContent: 'center'},
   mainContainer: {
@@ -108,28 +106,6 @@ const styles = StyleSheet.create({
     height: 185,
     borderRadius: 18,
     resizeMode: 'cover',
-  },
-
-  darkOverlay: {
-    position: 'absolute',
-    width: width - 36,
-    height: 185,
-    borderRadius: 18,
-    backgroundColor: 'rgba(0,0,0,0.30)',
-  },
-
-  overlayContent: {
-    position: 'absolute',
-    left: 20,
-    top: 22,
-    width: '50%',
-  },
-
-  title: {
-    color: '#FFFFFF',
-    fontSize: 22,
-    fontWeight: '900',
-    lineHeight: 28,
   },
 
   highlight: {

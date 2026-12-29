@@ -1,13 +1,14 @@
 /* eslint-env jest */
 import React from 'react';
 import {act, create} from 'react-test-renderer';
-import {FlatList, ScrollView, Text, TouchableOpacity} from 'react-native';
+import {FlatList, ScrollView, StyleSheet, Text, TouchableOpacity, View} from 'react-native';
 import HomeScreen from '../src/screens/HomeScreen';
 import {useGetHomeVehicleCategoriesQuery, useGetDashboardServicesQuery} from '../src/redux/api';
 jest.mock('../src/redux/api', () => ({useGetHomeVehicleCategoriesQuery: jest.fn(), useGetDashboardServicesQuery: jest.fn()}));
 jest.mock('@react-native-async-storage/async-storage', () => ({getItem: jest.fn(), setItem: jest.fn()}));
 jest.mock('react-native-safe-area-context', () => ({SafeAreaView: require('react-native').View}));
 jest.mock('../src/screens/AccountScreens', () => ({AccountLogoutContext: require('react').createContext(null)}));
+jest.mock('react-native-vector-icons/Ionicons', () => 'Icon');
 jest.mock('../src/components/Header', () => 'Header');
 jest.mock('../src/components/SearchBar', () => 'SearchBar');
 jest.mock('../src/components/BannerSlider', () => 'Banner');
@@ -51,14 +52,22 @@ test('Home uses the original scrollable category layout', async () => {
   let tree;
   await act(async () => {tree = create(<HomeScreen navigation={{navigate: jest.fn()}} />);});
   expect(tree.root.findByType(ScrollView).props.onLayout).toBeUndefined();
-  const list = tree.root.findByType(FlatList);
-  expect(list.props.data).toHaveLength(6);
-  expect(list.props.data.some(item => item.type === 'other')).toBe(true);
-  expect(list.props.data.some(item => item.type === 'services')).toBe(true);
-  const card = list.props.renderItem({item: list.props.data[0]});
-  expect(list.props.data.map(item => item.title)).toEqual(['Two-Wheeler', 'Four-Wheeler', 'Commercial Vehicle', 'Two-Wheeler Servicess', 'Four-Wheeler Servicess', 'Commercial Vehicle Servicess']);
-  expect(list.props.data.slice(0, 3)).toEqual(categories.map((item, index) => ({...item, id: `vehicle-category-${item.VEHICLETYPEID}`, title: item.VEHICLETYPENAME, subtitle: item.DESCRIPTION, image: categoryImages[index], type: ['2wheeler', '4wheeler', 'other'][index]})));
-  expect(list.props.data.slice(3)).toEqual(serviceTypes.map((item, index) => ({
+  const items = tree.root.findAllByType('Category').map(node => node.props.item);
+  expect(items).toHaveLength(6);
+  expect(tree.root.findByType(FlatList).props.data).toHaveLength(3);
+  const headings = () => tree.root.findAllByType(Text).filter(node => node.props.accessibilityRole === 'header').map(node => node.props.children);
+  expect(headings()).toEqual(['Buy / Sale', 'Services']);
+  const serviceCards = tree.root.findAllByType('Category').filter(node => node.props.compact);
+  expect(serviceCards.map(node => node.props.item.type)).toEqual(['services', 'services', 'services']);
+  const row = tree.root.findAllByType(View).find(node => Array.isArray(node.props.children) && node.props.children[0]?.props?.compact);
+  expect(row.props.children).toHaveLength(3);
+  expect(StyleSheet.flatten(row.props.style).flexDirection).toBe('row');
+  expect(items.some(item => item.type === 'other')).toBe(true);
+  expect(items.some(item => item.type === 'services')).toBe(true);
+  const card = tree.root.findAllByType('Category')[0];
+  expect(items.map(item => item.title)).toEqual(['Two-Wheeler', 'Four-Wheeler', 'Commercial Vehicle', 'Two-Wheeler Servicess', 'Four-Wheeler Servicess', 'Commercial Vehicle Servicess']);
+  expect(items.slice(0, 3)).toEqual(categories.map((item, index) => ({...item, id: `vehicle-category-${item.VEHICLETYPEID}`, title: item.VEHICLETYPENAME, subtitle: item.DESCRIPTION, image: categoryImages[index], type: ['2wheeler', '4wheeler', 'other'][index]})));
+  expect(items.slice(3)).toEqual(serviceTypes.map((item, index) => ({
     id: `service-category-${item.VEHICLETYPEID}`,
     VEHICLETYPEID: item.VEHICLETYPEID,
     title: item.VEHICLETYPESERVICES,
@@ -70,7 +79,13 @@ test('Home uses the original scrollable category layout', async () => {
   expect(card.props.cardHeight).toBeUndefined();
   expect(tree.root.findByType('Banner').props.height).toBeUndefined();
   await act(async () => tree.root.findByType('SearchBar').props.onChangeText('motorcycles'));
-  expect(tree.root.findByType(FlatList).props.data.map(item => item.VEHICLETYPEID)).toEqual([2000]);
+  expect(tree.root.findAllByType('Category').map(node => node.props.item).map(item => item.VEHICLETYPEID)).toEqual([2000]);
+  await act(async () => tree.root.findByType('SearchBar').props.onChangeText('servicess'));
+  expect(tree.root.findAllByType('Category').map(node => node.props.item).map(item => item.type)).toEqual(['services', 'services', 'services']);
+  expect(headings()).toEqual(['Services']);
+  await act(async () => tree.root.findByType('SearchBar').props.onChangeText('zzz'));
+  expect(headings()).toEqual([]);
+  expect(tree.root.findAllByType(Text).some(node => String(node.props.children).includes('No categories found for'))).toBe(true);
   await act(async () => tree.unmount());
 });
 
@@ -80,7 +95,7 @@ test('Home service categories have independent loading, retry and empty states',
   useGetDashboardServicesQuery.mockReturnValue({isLoading: true, refetch});
   let tree;
   await act(async () => {tree = create(<HomeScreen navigation={{navigate: jest.fn()}} />);});
-  const cards = () => tree.root.findByType(FlatList).props.data;
+  const cards = () => tree.root.findAllByType('Category').map(node => node.props.item);
   expect(cards()).toHaveLength(3);
   expect(tree.root.findAllByProps({accessibilityLabel: 'Loading service categories'}).length).toBeGreaterThan(0);
   useGetDashboardServicesQuery.mockReturnValue({isError: true, refetch});
@@ -137,7 +152,7 @@ test.each([
   let tree;
   await act(async () => {tree = create(<HomeScreen navigation={{navigate: jest.fn()}} />);});
   expect(tree.root.findAllByType(Text).find(node => node.props.accessibilityLabel === 'Service API error status').props.children).toBe(label);
-  expect(tree.root.findByType(FlatList).props.data).toHaveLength(3);
+  expect(tree.root.findAllByType('Category').map(node => node.props.item)).toHaveLength(3);
   expect(tree.root.findAllByType(Text).some(node => String(node.props.children).includes('private-token') || String(node.props.children).includes('private-error'))).toBe(false);
   await act(async () => tree.unmount());
 });
@@ -147,7 +162,7 @@ test('Home shows retry on category failure without replacing the service options
   useGetHomeVehicleCategoriesQuery.mockReturnValue({isError: true, refetch});
   let tree;
   await act(async () => {tree = create(<HomeScreen navigation={{navigate: jest.fn()}} />);});
-  expect(tree.root.findByType(FlatList).props.data.map(item => item.type)).toEqual(['services', 'services', 'services']);
+  expect(tree.root.findAllByType('Category').map(node => node.props.item).map(item => item.type)).toEqual(['services', 'services', 'services']);
   expect(tree.root.findAllByType(Text).some(node => node.props.children === 'Could not load vehicle categories.')).toBe(true);
   await act(async () => tree.root.findAllByType(TouchableOpacity).find(node => node.props.accessibilityLabel === 'Retry vehicle categories').props.onPress());
   expect(refetch).toHaveBeenCalledTimes(1);

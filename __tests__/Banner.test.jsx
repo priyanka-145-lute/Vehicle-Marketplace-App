@@ -17,7 +17,7 @@ test('uses exact backend fields and shows a placeholder without inventing an ima
   await act(async () => {tree = create(<BannerSlider />);});
   expect(tree.root.findByType(FlatList).props.data).toEqual([banner]);
   expect(tree.root.findByType(FlatList).props.keyExtractor(banner)).toBe('51');
-  expect(tree.root.findAllByType(Text).some(node => node.props.children === banner.BNAME)).toBe(true);
+  expect(tree.root.findAllByType(Text)).toHaveLength(0);
   expect(tree.root.findAllByType(Image)).toHaveLength(0);
   expect(button(tree, 'new banner').props.disabled).toBe(true);
   expect(button(tree, 'Next banner')).toBeUndefined();
