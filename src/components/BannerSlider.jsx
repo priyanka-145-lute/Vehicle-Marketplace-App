@@ -1,7 +1,15 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {ActivityIndicator, Alert, Dimensions, FlatList, Image, Linking, StyleSheet, Text, TouchableOpacity, View} from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
-import {useGetBannersQuery} from '../redux/api';
+// Backend banners are not available yet. To restore them, uncomment the two
+// useGetBannersQuery lines and remove DUMMY_BANNERS and the line that uses it.
+// import {useGetBannersQuery} from '../redux/api';
+
+const DUMMY_BANNERS = {data: {success: true, data: [
+  {BANCODE: 'dummy-1', BNAME: 'Buy and sell your vehicle', BURL: null, IMG: require('../assets/images/banners/buy-sell.jpg'), PLACEMENT: 'Top', APAGE: 'Index', APP: 'User'},
+  {BANCODE: 'dummy-2', BNAME: 'Find your next bike', BURL: null, IMG: require('../assets/images/banners/two-wheelers.jpg'), PLACEMENT: 'Top', APAGE: 'Index', APP: 'User'},
+  {BANCODE: 'dummy-3', BNAME: 'Vehicle care made easy', BURL: null, IMG: require('../assets/images/banners/services.jpg'), PLACEMENT: 'Top', APAGE: 'Index', APP: 'User'},
+]}};
 
 const {width} = Dimensions.get('window');
 const isWebUrl = value => typeof value === 'string' && /^https?:\/\/[^\s]+$/i.test(value);
@@ -9,14 +17,16 @@ const isWebUrl = value => typeof value === 'string' && /^https?:\/\/[^\s]+$/i.te
 const BannerImage = ({IMG}) => {
   const [failed, setFailed] = useState(false);
   useEffect(() => {setFailed(false);}, [IMG]);
-  if (!isWebUrl(IMG) || failed) {
+  const isLocalImage = Boolean(IMG) && typeof IMG !== 'string';
+  if ((!isLocalImage && !isWebUrl(IMG)) || failed) {
     return <View accessibilityLabel="Banner image unavailable" style={[styles.bannerImage, styles.placeholder]}><Ionicons name="image-outline" size={42} color="#cbd5e1" /></View>;
   }
-  return <Image source={{uri: IMG}} style={styles.bannerImage} onError={() => setFailed(true)} />;
+  return <Image source={isLocalImage ? IMG : {uri: IMG}} style={styles.bannerImage} onError={() => setFailed(true)} />;
 };
 
 const BannerSlider = () => {
-  const {data, isLoading, isError, refetch} = useGetBannersQuery();
+  // const {data, isLoading, isError, refetch} = useGetBannersQuery();
+  const {data, isLoading, isError, refetch} = DUMMY_BANNERS;
   const flatListRef = useRef(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const failed = isError || (data && (data.success !== true || !Array.isArray(data.data)));

@@ -12,7 +12,17 @@ const load = data => useGetBannersQuery.mockReturnValue({data: {success: true, d
 beforeEach(() => {jest.useFakeTimers(); jest.clearAllMocks(); load([banner]);});
 afterEach(() => {jest.clearAllTimers(); jest.useRealTimers();});
 const button = (tree, label) => tree.root.findAllByType(TouchableOpacity).find(node => node.props.accessibilityLabel === label);
-test('uses exact backend fields and shows a placeholder without inventing an image URL or link', async () => {
+test('shows the local dummy banners without calling the backend', async () => {
+  let tree;
+  await act(async () => {tree = create(<BannerSlider />);});
+  expect(useGetBannersQuery).not.toHaveBeenCalled();
+  expect(tree.root.findByType(FlatList).props.data).toHaveLength(3);
+  expect(tree.root.findAllByType(Image)).toHaveLength(3);
+  expect(button(tree, 'Next banner')).toBeDefined();
+  await act(async () => tree.unmount());
+});
+// Backend banner tests: re-enable when useGetBannersQuery is restored in BannerSlider.
+test.skip('uses exact backend fields and shows a placeholder without inventing an image URL or link', async () => {
   let tree;
   await act(async () => {tree = create(<BannerSlider />);});
   expect(tree.root.findByType(FlatList).props.data).toEqual([banner]);
@@ -23,7 +33,7 @@ test('uses exact backend fields and shows a placeholder without inventing an ima
   expect(button(tree, 'Next banner')).toBeUndefined();
   await act(async () => tree.unmount());
 });
-test('uses complete IMG and BURL values exactly and handles image/link failures', async () => {
+test.skip('uses complete IMG and BURL values exactly and handles image/link failures', async () => {
   const IMG = 'https://example.invalid/banner.jpg';
   const BURL = 'https://example.invalid/offer';
   const open = jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('Unavailable'));
@@ -40,7 +50,7 @@ test('uses complete IMG and BURL values exactly and handles image/link failures'
   await act(async () => tree.unmount());
   open.mockRestore(); alert.mockRestore();
 });
-test('only displays Top/Index/User banners and wraps carousel controls', async () => {
+test.skip('only displays Top/Index/User banners and wraps carousel controls', async () => {
   const second = {...banner, BANCODE: 52};
   load([banner, second, {...banner, BANCODE: 53, PLACEMENT: 'Bottom'}, {...banner, BANCODE: 54, APAGE: 'Other'}, {...banner, BANCODE: 55, APP: 'Admin'}, null]);
   let tree;
@@ -57,7 +67,7 @@ test('only displays Top/Index/User banners and wraps carousel controls', async (
   expect(scroll).toHaveBeenLastCalledWith({index: 0, animated: true});
   await act(async () => tree.unmount());
 });
-test('shows loading and retry, then handles empty or shrinking results', async () => {
+test.skip('shows loading and retry, then handles empty or shrinking results', async () => {
   const refetch = jest.fn();
   useGetBannersQuery.mockReturnValue({isLoading: true});
   let tree;
